@@ -1,5 +1,5 @@
 cask "metrix-bar" do
-  version "0.3.2"
+  version "0.4.1"
 
   name "Metrix.Bar"
   desc "A minimal menu bar metrics monitor"
@@ -9,12 +9,12 @@ cask "metrix-bar" do
 
   on_macos do
     on_arm do
-      sha256 "ccc74b0a0daad501d1e16d44fe6acafff7fdbcd13ea3fa2c4a45eddfcaf387c9"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.3.2/build-79/macos-arm64/metrix-bar-0.3.2-arm64.dmg"
+      sha256 "8599ecccbb45d2be828c7f0616c8f145f7d1d5a374cdd38031cfa8efd2149131"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.1/build-102/macos-arm64/metrix-bar-0.4.1-arm64.dmg"
     end
     on_intel do
-      sha256 "9be658609bd5360dffaab2cdda622d5b89ddef63d76c1e59a3cfe7b70b60fac1"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.3.2/build-79/macos-x86_64/metrix-bar-0.3.2-amd64.dmg"
+      sha256 "d6f371e71ea0e63e8902499b329f508ade07b3be4f4c25f93cc89859188a3412"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.1/build-102/macos-x86_64/metrix-bar-0.4.1-amd64.dmg"
     end
 
     depends_on macos: :ventura
@@ -31,12 +31,12 @@ cask "metrix-bar" do
 
   on_linux do
     on_arm do
-      sha256 "ab4a58b4d6e81668f7a557024a2ed8e2da1c4b6711c581523fb433e60f50f216"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.3.2/build-79/linux-arm64/metrix-bar-0.3.2-linux-arm64.tar.gz"
+      sha256 "b2a3851c973143d867f356382fc72846bdc341639f01e5d49929c121a336fc18"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.1/build-102/linux-arm64/metrix-bar-0.4.1-linux-arm64.tar.gz"
     end
     on_intel do
-      sha256 "024179a6a64fd02a24fd6d29704fe4651fd62749fcf3c64d1f4a7cd38e82f1e9"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.3.2/build-79/linux-x86_64/metrix-bar-0.3.2-linux-amd64.tar.gz"
+      sha256 "51d07cdef3e654885ac466926ee0bf2082058b57d00c028304b43cb4e252c734"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.1/build-102/linux-x86_64/metrix-bar-0.4.1-linux-amd64.tar.gz"
     end
 
     binary "metrix-bar"
