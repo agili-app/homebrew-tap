@@ -22,6 +22,24 @@ def github(path):
         return json.load(response)
 
 
+def trigger_deploy_webhook(record, hook):
+    if record.get('channel') != 'stable':
+        print('Preview release does not trigger deployment webhook; skipped.')
+        return False
+    if not hook:
+        print('Deployment webhook is empty; skipped.')
+        return False
+    parsed = urlparse(hook)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.query or parsed.fragment or parsed.username or any(c.isspace() for c in hook):
+        raise ReleaseError('webhook must be absolute HTTPS without query/fragment')
+    subprocess.run(['curl', '-fsS', '-X', 'POST', hook], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+    request = urllib.request.Request('https://api.github.com/repos/' + path,
+                                    headers={'Authorization': 'Bearer ' + os.environ['SOURCE_TOKEN'], 'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command', choices=['plan', 'build', 'publish', 'webhook', 'cleanup'])
@@ -70,14 +88,7 @@ def main():
         record = publisher.reservation(args.run_id)
         if record['status'] != 'published':
             raise ReleaseError('webhook requires completed release')
-        hook = os.environ.get('DEPLOY_WEBHOOK_URL', '')
-        if not hook:
-            print('Deployment webhook is empty; skipped.')
-            return
-        parsed = urlparse(hook)
-        if parsed.scheme != 'https' or not parsed.hostname or parsed.query or parsed.fragment or parsed.username or any(c.isspace() for c in hook):
-            raise ReleaseError('webhook must be absolute HTTPS without query/fragment')
-        subprocess.run(['curl', '-fsS', '-X', 'POST', hook], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        trigger_deploy_webhook(record, os.environ.get('DEPLOY_WEBHOOK_URL', ''))
 
 
 if __name__ == '__main__':

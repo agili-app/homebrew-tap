@@ -177,7 +177,8 @@ jobs:
           if [ "$CHANNEL" = stable ]; then
             uv run --frozen scripts/release/sync_cask.py --product "$PRODUCT"
           fi
-      - name: Preserve product deployment webhook after Homebrew and Scoop success
+      - name: Preserve stable product deployment webhook after Homebrew and Scoop success
+        if: inputs.channel == 'stable'
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
