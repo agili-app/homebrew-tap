@@ -1,16 +1,16 @@
 {
-    "version": "0.1.7.51",
+    "version": "0.1.8.53",
     "description": "A minimal Markdown editor",
     "homepage": "https://tinymd.app",
     "license": "Proprietary",
     "architecture": {
         "arm64": {
-            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.1.7/build-51/windows-arm64/TinyMD-0.1.7-windows-arm64.exe#/TinyMD.exe",
-            "hash": "564a04aa93bc6ec69afcaf7cf74b5b8b2891d9f9f1fb1162688a00fb1a86d6a3"
+            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/windows-arm64/TinyMD-0.1.8-windows-arm64.exe#/TinyMD.exe",
+            "hash": "bb3942446c88b14786d93d6c3b46569109c2a002f5f695b36decc65530aa099b"
         },
         "64bit": {
-            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.1.7/build-51/windows-x86_64/TinyMD-0.1.7-windows-x86_64.exe#/TinyMD.exe",
-            "hash": "ded157eb6d621566a4282ccd2e97080ece0650b8c215fd30afd6e07421b54b3f"
+            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/windows-x86_64/TinyMD-0.1.8-windows-x86_64.exe#/TinyMD.exe",
+            "hash": "70dd987f24e71965195529430879698679a39ebb33e3786d9a165ee19a77aae7"
         }
     },
     "bin": [
