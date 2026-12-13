@@ -1,5 +1,5 @@
 cask "metrix-bar" do
-  version "0.4.7"
+  version "0.5.0"
 
   name "Metrix.Bar"
   desc "A minimal menu bar metrics monitor"
@@ -9,12 +9,12 @@ cask "metrix-bar" do
 
   on_macos do
     on_arm do
-      sha256 "bc378187aa5213b80c77155f7727409bedbe996d0dc5150e564dfebbdd1dbdd0"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.7/build-127/macos-arm64/metrix-bar-0.4.7-arm64.dmg"
+      sha256 "94180f346451ef6542940f28ab8975e1b339f666343d6b069498844266013687"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.5.0/build-132/macos-arm64/metrix-bar-0.5.0-arm64.dmg"
     end
     on_intel do
-      sha256 "2c5bb6b2dc187f757f3b7b88cf72e6b2cbc6387f0f752c8959656fcdeef736ba"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.7/build-127/macos-x86_64/metrix-bar-0.4.7-amd64.dmg"
+      sha256 "3bb4c73a2fe236c9582e47d38c85157a6a08dc869215d956a76903a512e671dc"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.5.0/build-132/macos-x86_64/metrix-bar-0.5.0-amd64.dmg"
     end
 
     depends_on macos: :ventura
@@ -31,12 +31,12 @@ cask "metrix-bar" do
 
   on_linux do
     on_arm do
-      sha256 "7484250be10b06baf372bda2107731f1f4cd47f9452933e226b1f4b327fb2c59"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.7/build-127/linux-arm64/metrix-bar-0.4.7-linux-arm64.tar.gz"
+      sha256 "e8afefb53017a6808855892b20b529269bf4e21bd0b4bdd5f2a7f5cab50c0bc5"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.5.0/build-132/linux-arm64/metrix-bar-0.5.0-linux-arm64.tar.gz"
     end
     on_intel do
-      sha256 "6ebd77fcade9c7097e93af7d48fcb04f0e5e61836dd64cb9689db3afeb146fd8"
-      url "https://downloads.agili.app/stable/metrix-bar/releases/0.4.7/build-127/linux-x86_64/metrix-bar-0.4.7-linux-amd64.tar.gz"
+      sha256 "a54ab53b855d71f0f63d0b3edab2b5d1b363882c0829c7d7f73c000971700f81"
+      url "https://downloads.agili.app/stable/metrix-bar/releases/0.5.0/build-132/linux-x86_64/metrix-bar-0.5.0-linux-amd64.tar.gz"
     end
 
     binary "metrix-bar"
