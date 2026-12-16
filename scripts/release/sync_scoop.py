@@ -62,9 +62,26 @@ def update_scoop(checkout, product, release):
         if token != 'tinymd-cli':
             executable, name = ('Metrix.Bar.exe', 'Metrix.Bar') if product == 'metrix-bar' else ('TinyMD.exe', 'TinyMD')
             manifest['shortcuts'] = [[executable, name]]
+        if product == 'metrix-bar':
+            manifest['pre_install'] = "Remove-Item -LiteralPath (Join-Path $dir '$PLUGINSDIR') -Recurse -Force -ErrorAction SilentlyContinue"
+            manifest['uninstaller'] = {
+                'script': [
+                    "if ($cmd -eq 'uninstall') {",
+                    "    $ps = Join-Path $env:WINDIR 'Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe'",
+                    "    if (!(Test-Path -LiteralPath $ps)) { $ps = Join-Path $env:WINDIR 'System32\\WindowsPowerShell\\v1.0\\powershell.exe' }",
+                    "    foreach ($resource in @('MetrixFileActions', 'MetrixWidgets')) {",
+                    '        $deploy = Join-Path $dir "$resource\\deploy.ps1"',
+                    '        if (Test-Path -LiteralPath $deploy -PathType Leaf) {',
+                    '            & $ps -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $deploy -Action Remove',
+                    '            if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to remove $resource (exit $LASTEXITCODE)." }',
+                    '        }',
+                    '    }',
+                    '}',
+                ],
+            }
         rendered[filename] = json.dumps(manifest, indent=4) + '\n'
     # Validate every variant before writing so missing GUI/CLI assets leave no partial set.
     for filename, content in rendered.items():
         path = checkout / filename
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path.write_text(content, encoding='utf-8', newline='\n')
