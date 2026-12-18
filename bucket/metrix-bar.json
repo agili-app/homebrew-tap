@@ -1,16 +1,16 @@
 {
-    "version": "0.5.4.142",
+    "version": "0.5.5.144",
     "description": "A minimal menu bar metrics monitor",
     "homepage": "https://metrix.bar",
     "license": "Proprietary",
     "architecture": {
         "arm64": {
-            "url": "https://downloads.agili.app/stable/metrix-bar/releases/0.5.4/build-142/windows-arm64/metrix-bar-setup-0.5.4-arm64.exe#/dl.7z",
-            "hash": "9d44472309cb1b34335cbb8005db3fa17fee15a45df020291c58dd16e891da35"
+            "url": "https://downloads.agili.app/stable/metrix-bar/releases/0.5.5/build-144/windows-arm64/metrix-bar-setup-0.5.5-arm64.exe#/dl.7z",
+            "hash": "fc1906c10c25aef7463bce64e684997ca91122230d53430bd73a802a3b1b764b"
         },
         "64bit": {
-            "url": "https://downloads.agili.app/stable/metrix-bar/releases/0.5.4/build-142/windows-x86_64/metrix-bar-setup-0.5.4-amd64.exe#/dl.7z",
-            "hash": "242f41fa7d71b8a5cf1ead082730bf3a8ca659084b2e89b423b2bf3f35b60bb0"
+            "url": "https://downloads.agili.app/stable/metrix-bar/releases/0.5.5/build-144/windows-x86_64/metrix-bar-setup-0.5.5-amd64.exe#/dl.7z",
+            "hash": "5f958fa4cee525991cc5ba99c88f1b74e21c33a3f41b475a6e083a0e8f6a200c"
         }
     },
     "bin": [
