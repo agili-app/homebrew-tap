@@ -14,13 +14,13 @@ from urllib.request import Request, urlopen
 import zipfile
 
 
-SSIGN_VERSION = '0.1.11'
+SSIGN_VERSION = '0.1.13'
 SSIGN_BASE = f'https://github.com/Le-Syl21/ssign/releases/download/v{SSIGN_VERSION}'
 TOOLS = {
     'ssign.zip': (f'{SSIGN_BASE}/ssign-windows-x86_64.zip',
-                  '3dacba75082d2949bae332f6dfac342843a85838db75deba9721b40b43fe73f0'),
+                  '0a24ab7c4f569c04f04434619606bcaee3aa48b4967828067bf9ff1fedaed69f'),
     'pkcs11.zip': (f'{SSIGN_BASE}/ssign-pkcs11-windows-x86_64.zip',
-                   '2c9704d6d07dc279bb1d693f45b3a3c5e1a432c6bc3650c374a12ee3c87a41d6'),
+                   '9b34b9d8180db7234c19b06ffd48e018b8aebf8a8a60fdb1f592be0d334e0e0d'),
     'jsign.jar': ('https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar',
                   '6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5'),
     'jre.zip': ('https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21%2B9/OpenJDK17U-jre_x64_windows_hotspot_17.0.21_9.zip',

@@ -135,6 +135,8 @@ jobs:
           DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
           CERTUM_EMAIL: ${{ matrix.platform == 'windows' && secrets.CERTUM_EMAIL || '' }}
           CERTUM_OTP: ${{ matrix.platform == 'windows' && secrets.CERTUM_OTP || '' }}
+          CERTUM_CARD: ${{ matrix.platform == 'windows' && vars.CERTUM_CARD || '' }}
+          CERTUM_CERT_SERIAL: ${{ matrix.platform == 'windows' && vars.CERTUM_CERT_SERIAL || '' }}
         run: uv run --frozen scripts/release/publisher.py build --product "$PRODUCT" --platform "$PLATFORM" --arch "$ARCH"
       - name: Remove ephemeral Windows signing tools and sessions
         if: always() && steps.windows.outcome != 'skipped' && steps.windows.outcome != ''
