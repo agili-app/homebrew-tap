@@ -16,7 +16,7 @@
 ## 标准源码构建契约
 
 - 产品注册统一在 `scripts/release/common.py` 的 `PRODUCTS`：配置源码 `repo`、存储 `prefix`、`updater`（仅支持 `gpui` / `mygo`）与 GitHub secret/variable 的名称映射 `credentials`。注册信息和 `plan` 的 `credentials` JSON 输出只能含名称，不含凭据值；缺少的可选 profile 名称用空字符串。workflow 的 `product` 为字符串输入，由 CLI 按 registry 校验；不添加产品条件分支，不传入完整 `secrets`。
-- 现有 secret/variable 名称保持不变。更新公钥、签名 identity、Apple team 和部署 webhook 取 GitHub variables；更新私钥、P12、P12 密码、notary 账号/密码和 profiles 取 secrets。TinyMD profiles 使用 `TINYMD_PROVISIONING_PROFILE_APP_BASE64` / `TINYMD_PROVISIONING_PROFILE_PREVIEW_BASE64`，Metrix.Bar 不配置 profiles。
+- 现有 secret/variable 名称保持不变。更新公钥、签名 identity、Apple team 和部署 webhook 取 GitHub variables；更新私钥、P12、P12 密码、notary 账号/密码和 profiles 取 secrets。TinyMD 与 Metrix.Bar 均使用 `<TEAM_ID>.*` macOS App Group，不配置 profiles。
 - `plan` 读取完整源码 SHA 对应的 `scripts/release/platforms.json`，构建 checkout 固定到该 SHA；`runs-on` 直接采用经过 `RUNNERS` 白名单验证的 `matrix.runner`，包括 `macos-26`，tap 不覆盖产品 runner。
 - 同一 SHA 下必须提供 `scripts/release/setup/action.yml` composite action，inputs 为 `platform`、`arch`。源码 setup 负责 Go/Rust/Xcode 选择、系统依赖、公共工具安装与公共依赖缓存校验，引用的第三方 Action 必须锁完整 SHA，下载二进制校验 checksum。tap 已删除旧 `bootstrap.py` / `cache_guard.py`，对应职责迁入源码；setup/cache 不读取或安装发布凭据，不接收 R2 配置。
 - 源码打包入口保持 `python scripts/release/build.py --platform PLATFORM --arch ARCH --update-version VERSION --display-version VERSION --build-seq SEQ --channel CHANNEL --output-dir ABSOLUTE_PATH`。源码负责原生打包、签名、profile 生命周期与 `artifacts.json`；tap 负责预留、baseline 下载、验证、stage 和公开索引。
