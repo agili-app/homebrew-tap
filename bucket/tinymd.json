@@ -1,27 +1,27 @@
 {
-    "version": "0.1.8.53",
+    "version": "0.2.0.57",
     "description": "A minimal Markdown editor",
     "homepage": "https://tinymd.app",
     "license": "Proprietary",
     "architecture": {
         "arm64": {
             "url": [
-                "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/windows-arm64/TinyMD-0.1.8-windows-arm64.exe#/TinyMD.exe",
-                "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/windows-arm64/TinyMD-0.1.8-windows-arm64-cli.exe#/tinymd-cli.exe"
+                "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/windows-arm64/TinyMD-0.2.0-windows-arm64.exe#/TinyMD.exe",
+                "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/windows-arm64/TinyMD-0.2.0-windows-arm64-cli.exe#/tinymd-cli.exe"
             ],
             "hash": [
-                "bb3942446c88b14786d93d6c3b46569109c2a002f5f695b36decc65530aa099b",
-                "e8277d87204718a1b8628733c7daf1ba39beba4eb8bc6e4c2b2e33ece09ea9f8"
+                "0c6b497ead3754a83a74e89104049e54f04ad5329cb23e1c107373f5429002ee",
+                "0f0a7572d67217371be175336eeb1dc142a9cc801eb205344ea7bef9daee5e1c"
             ]
         },
         "64bit": {
             "url": [
-                "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/windows-x86_64/TinyMD-0.1.8-windows-x86_64.exe#/TinyMD.exe",
-                "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/windows-x86_64/TinyMD-0.1.8-windows-x86_64-cli.exe#/tinymd-cli.exe"
+                "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/windows-x86_64/TinyMD-0.2.0-windows-x86_64.exe#/TinyMD.exe",
+                "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/windows-x86_64/TinyMD-0.2.0-windows-x86_64-cli.exe#/tinymd-cli.exe"
             ],
             "hash": [
-                "70dd987f24e71965195529430879698679a39ebb33e3786d9a165ee19a77aae7",
-                "43913c414c31fe35c43438834948e439900687784ac9e130d2a863ec6950e3db"
+                "9ed3519e8213e1255096b8b4b9fcece1e4aeb01e06c55d1d716c1e19eb4f997c",
+                "1d40c3ff1a6cd383aed40309776a461b03aacebbd17524584a436fb2fe4def7a"
             ]
         }
     },

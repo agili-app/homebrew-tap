@@ -1,5 +1,5 @@
 cask "tinymd-app" do
-  version "0.1.8"
+  version "0.2.0"
 
   name "TinyMD"
   desc "A minimal Markdown editor"
@@ -10,12 +10,12 @@ cask "tinymd-app" do
 
   on_macos do
     on_arm do
-      sha256 "24370415eb88a34c28bb57cf51c83db259698c02e1583ad863e9fa77a823bec3"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/macos-arm64/TinyMD-0.1.8-macos-arm64.dmg"
+      sha256 "4841f7fe07bdcff633547fe7ab6d175a748876e69c53c10d1504a84d1d7f7047"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/macos-arm64/TinyMD-0.2.0-macos-arm64.dmg"
     end
     on_intel do
-      sha256 "29970e2883f12e937ff46092f578c24ba3779aa0de27dc31075c871e44cd09a5"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/macos-x86_64/TinyMD-0.1.8-macos-x86_64.dmg"
+      sha256 "352de8214001bf8ad149a5a08f748a371e74f0dc11c39f5d5fa8e59694adae55"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/macos-x86_64/TinyMD-0.2.0-macos-x86_64.dmg"
     end
 
     # macOS 15.3 required; Homebrew allows 15.0+, but macOS <15.3 is rejected by LSMinimumSystemVersion on launch.
@@ -33,12 +33,12 @@ cask "tinymd-app" do
 
   on_linux do
     on_arm do
-      sha256 "5f1008f556d6fb42aa8225083dd83b9ec6769ef052d3e8612418781cb9d43f9d"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/linux-arm64/TinyMD-0.1.8-linux-arm64.tar.gz"
+      sha256 "2b30d21c014b9424e7eec241256c64e1e2b82e08bd3617a834b84727e062c65c"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/linux-arm64/TinyMD-0.2.0-linux-arm64.tar.gz"
     end
     on_intel do
-      sha256 "6caeabdeb9c4c249dfb266e17d56b864f0682f33a7ff92dcb86be689cb8a6845"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.1.8/build-53/linux-x86_64/TinyMD-0.1.8-linux-x86_64.tar.gz"
+      sha256 "b31282e9a6dcbc07b607cd9b46a8a2cad4264e0addf9e5af2a28b48aad764b01"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.0/build-57/linux-x86_64/TinyMD-0.2.0-linux-x86_64.tar.gz"
     end
 
     binary "TinyMD", target: "tinymd-app"
