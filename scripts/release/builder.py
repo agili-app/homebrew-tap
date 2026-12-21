@@ -35,6 +35,8 @@ def build_release(publisher, run, platform, arch):
            }}
     baseline_data = publisher.baseline(run, platform, arch, baselines)
     env['RELEASE_WORKSPACE'] = str(workspace)
+    if platform == 'macos':
+        env['RELEASE_DMG_LAYOUT'] = str(Path(__file__).with_name('dmg_layout.py').resolve())
     baseline_path = None
     try:
         with tempfile.NamedTemporaryFile(prefix='release-baselines-', suffix='.json', dir=workspace,
