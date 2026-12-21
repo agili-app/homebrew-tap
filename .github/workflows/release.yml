@@ -129,8 +129,6 @@ jobs:
           ARCH: ${{ matrix.arch }}
           RELEASE_UPDATE_PUBLIC_KEY: ${{ vars[fromJSON(needs.plan.outputs.credentials).updatePublicKey] }}
           RELEASE_UPDATE_PRIVATE_KEY: ${{ secrets[fromJSON(needs.plan.outputs.credentials).updatePrivateKey] }}
-          RELEASE_PROFILE_APP_BASE64: ${{ secrets[fromJSON(needs.plan.outputs.credentials).profileApp] }}
-          RELEASE_PROFILE_PREVIEW_BASE64: ${{ secrets[fromJSON(needs.plan.outputs.credentials).profilePreview] }}
           MACOS_SIGNING_IDENTITY: ${{ vars[fromJSON(needs.plan.outputs.credentials).signingIdentity] }}
           DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
           CERTUM_EMAIL: ${{ matrix.platform == 'windows' && secrets.CERTUM_EMAIL || '' }}

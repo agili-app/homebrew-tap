@@ -10,7 +10,7 @@ from urllib.parse import quote, urlparse
 import urllib.request
 
 from builder import build_release
-from common import PRODUCTS, ReleaseError, run_cli, targets
+from common import PRODUCTS, ReleaseError, run_cli, targets, validate_packages
 from releases import Publisher
 from storage import R2
 
@@ -34,10 +34,6 @@ def trigger_deploy_webhook(record, hook):
         raise ReleaseError('webhook must be absolute HTTPS without query/fragment')
     subprocess.run(['curl', '-fsS', '-X', 'POST', hook], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return True
-    request = urllib.request.Request('https://api.github.com/repos/' + path,
-                                    headers={'Authorization': 'Bearer ' + os.environ['SOURCE_TOKEN'], 'Accept': 'application/vnd.github+json'})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
 
 
 def main():
@@ -71,7 +67,9 @@ def main():
             raise ReleaseError('source commit must be full SHA')
         doc = github(repo + '/contents/scripts/release/platforms.json?ref=' + sha)
         matrix = targets(json.loads(base64.b64decode(doc['content'])))
-        record = publisher.reserve(args.run_id, os.environ['CHANNEL'], os.environ.get('VERSION', ''), os.environ.get('BUMP', 'patch'), sha, matrix, os.environ.get('SOURCE_REF', 'main'), rebuild)
+        pkg_doc = github(repo + '/contents/scripts/release/packages.json?ref=' + sha)
+        packages = validate_packages(json.loads(base64.b64decode(pkg_doc['content'])), args.product)
+        record = publisher.reserve(args.run_id, os.environ['CHANNEL'], os.environ.get('VERSION', ''), os.environ.get('BUMP', 'patch'), sha, matrix, os.environ.get('SOURCE_REF', 'main'), rebuild, packages=packages)
         publisher.prune_stages(args.run_id)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('sha=' + record['sourceSha'] + '\nrepo=' + repo

@@ -11,6 +11,9 @@ APPLE_CREDENTIALS = {
     'appleTeamId': 'APPLE_TEAM_ID',
     'notaryAppleId': 'NOTARY_APPLE_ID',
     'notaryPassword': 'NOTARY_APP_SPECIFIC_PASSWORD',
+    'developerIdP12Base64': 'DEVELOPER_ID_P12_BASE64',
+    'developerIdP12Password': 'DEVELOPER_ID_P12_PASSWORD',
+    'signingIdentity': 'MACOS_SIGNING_IDENTITY',
 }
 PRODUCTS = {
     'tinymd': {
@@ -21,11 +24,6 @@ PRODUCTS = {
             **APPLE_CREDENTIALS,
             'updatePublicKey': 'TINYMD_UPDATE_PUBLIC_KEY',
             'updatePrivateKey': 'TINYMD_UPDATE_PRIVATE_KEY',
-            'developerIdP12Base64': 'TINYMD_DEVELOPER_ID_P12_BASE64',
-            'developerIdP12Password': 'TINYMD_DEVELOPER_ID_P12_PASSWORD',
-            'signingIdentity': 'TINYMD_SIGNING_IDENTITY',
-            'profileApp': '',
-            'profilePreview': '',
             'deployWebhookUrl': 'TINYMD_DEPLOY_WEBHOOK_URL',
         },
     },
@@ -37,11 +35,6 @@ PRODUCTS = {
             **APPLE_CREDENTIALS,
             'updatePublicKey': 'METRIX_UPDATE_PUBLIC_KEY',
             'updatePrivateKey': 'METRIX_UPDATE_PRIVATE_KEY',
-            'developerIdP12Base64': 'METRIX_DEVELOPER_ID_P12_BASE64',
-            'developerIdP12Password': 'METRIX_DEVELOPER_ID_P12_PASSWORD',
-            'signingIdentity': 'METRIX_SIGNING_IDENTITY',
-            'profileApp': '',
-            'profilePreview': '',
             'deployWebhookUrl': 'METRIX_DEPLOY_WEBHOOK_URL',
         },
     },
@@ -131,3 +124,121 @@ def targets(document):
             raise ReleaseError('unsupported runner')
         seen.add(key)
     return rows
+
+
+TOKEN_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
+SAFE_RUBY_STRING_RE = re.compile(r'^[^\r\n"\\]+$')
+SAFE_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+CASK_REF_RE = re.compile(r'^(?:[a-z0-9-]+/[a-z0-9-]+/)?[a-z0-9][a-z0-9-]*$')
+BUNDLE_ID_RE = re.compile(r'^[A-Za-z0-9.-]+$')
+
+
+def _require_str(value, label, pattern=None):
+    if not isinstance(value, str) or not value.strip():
+        raise ReleaseError(f'invalid package {label}')
+    if pattern and not pattern.fullmatch(value):
+        raise ReleaseError(f'unsafe package {label}')
+    return value
+
+
+def _require_str_list(values, label, pattern=None):
+    if not isinstance(values, list):
+        raise ReleaseError(f'invalid package {label}')
+    return [_require_str(item, label, pattern) for item in values]
+
+
+def _require_token(token, product, seen, section):
+    _require_str(token, f'{section} token', TOKEN_RE)
+    if token != product and not token.startswith(product + '-'):
+        raise ReleaseError(f'{section} token outside product namespace: {token}')
+    if token in seen:
+        raise ReleaseError(f'duplicate {section} token: {token}')
+    seen.add(token)
+
+
+def validate_packages(document, product):
+    if not isinstance(document, dict) or document.get('schemaVersion') != 1:
+        raise ReleaseError('unsupported packages schema')
+    homebrew = document.get('homebrew')
+    scoop = document.get('scoop')
+    if not isinstance(homebrew, list) or not homebrew:
+        raise ReleaseError('packages.homebrew must be a nonempty list')
+    if not isinstance(scoop, list) or not scoop:
+        raise ReleaseError('packages.scoop must be a nonempty list')
+
+    seen_casks = set()
+    for entry in homebrew:
+        if not isinstance(entry, dict):
+            raise ReleaseError('invalid homebrew package entry')
+        _require_token(entry.get('token'), product, seen_casks, 'homebrew')
+        _require_str(entry.get('name'), 'homebrew name', SAFE_RUBY_STRING_RE)
+        _require_str(entry.get('desc'), 'homebrew desc', SAFE_RUBY_STRING_RE)
+        homepage = _require_str(entry.get('homepage'), 'homebrew homepage', SAFE_RUBY_STRING_RE)
+        if not homepage.startswith('https://'):
+            raise ReleaseError('homebrew homepage must be HTTPS')
+        if 'autoUpdates' in entry and not isinstance(entry['autoUpdates'], bool):
+            raise ReleaseError('homebrew autoUpdates must be boolean')
+        if 'conflictsWithCask' in entry:
+            _require_str_list(entry['conflictsWithCask'], 'homebrew conflictsWithCask', CASK_REF_RE)
+        macos = entry.get('macos')
+        if not isinstance(macos, dict):
+            raise ReleaseError('homebrew entry requires macos config')
+        if not macos.get('app') and not macos.get('binary'):
+            raise ReleaseError('homebrew macos config requires app or binary')
+        if 'app' in macos:
+            _require_str(macos['app'], 'homebrew macos.app', SAFE_RUBY_STRING_RE)
+        if 'binary' in macos:
+            _require_str(macos['binary'], 'homebrew macos.binary', SAFE_RUBY_STRING_RE)
+        if 'zapBundleId' in macos:
+            _require_str(macos['zapBundleId'], 'homebrew macos.zapBundleId', BUNDLE_ID_RE)
+        if 'conflictsWithCask' in macos:
+            _require_str_list(macos['conflictsWithCask'], 'homebrew macos.conflictsWithCask', CASK_REF_RE)
+        if 'linux' in entry:
+            linux = entry['linux']
+            if not isinstance(linux, dict):
+                raise ReleaseError('invalid homebrew linux config')
+            if linux.get('role', 'gui') not in {'gui', 'cli'}:
+                raise ReleaseError('invalid homebrew linux.role')
+            _require_str(linux.get('binary'), 'homebrew linux.binary', SAFE_RUBY_STRING_RE)
+            if 'binaryTarget' in linux:
+                _require_str(linux['binaryTarget'], 'homebrew linux.binaryTarget', SAFE_RUBY_STRING_RE)
+            if 'requireRoles' in linux:
+                roles = _require_str_list(linux['requireRoles'], 'homebrew linux.requireRoles')
+                if any(r not in {'gui', 'cli'} for r in roles):
+                    raise ReleaseError('invalid homebrew linux.requireRoles')
+            if 'dependsOnCask' in linux:
+                _require_str_list(linux['dependsOnCask'], 'homebrew linux.dependsOnCask', CASK_REF_RE)
+
+    seen_scoop = set()
+    for entry in scoop:
+        if not isinstance(entry, dict):
+            raise ReleaseError('invalid scoop package entry')
+        _require_token(entry.get('token'), product, seen_scoop, 'scoop')
+        _require_str(entry.get('description'), 'scoop description')
+        homepage = _require_str(entry.get('homepage'), 'scoop homepage')
+        if not homepage.startswith('https://'):
+            raise ReleaseError('scoop homepage must be HTTPS')
+        _require_str(entry.get('license', 'Proprietary'), 'scoop license')
+        assets = entry.get('assets')
+        if not isinstance(assets, list) or not assets:
+            raise ReleaseError('scoop entry requires nonempty assets')
+        for asset in assets:
+            if not isinstance(asset, dict) or asset.get('role') not in {'gui', 'cli'}:
+                raise ReleaseError('invalid scoop asset role')
+            _require_str(asset.get('urlSuffix'), 'scoop asset urlSuffix', SAFE_FILENAME_RE)
+        for field in ('bin', 'shortcuts'):
+            if field in entry:
+                rows = entry[field]
+                if not isinstance(rows, list) or not rows:
+                    raise ReleaseError(f'invalid scoop {field}')
+                for pair in rows:
+                    if not isinstance(pair, list) or len(pair) != 2 or any(not isinstance(x, str) or not x.strip() for x in pair):
+                        raise ReleaseError(f'invalid scoop {field} entry')
+        if 'pre_install' in entry:
+            _require_str(entry['pre_install'], 'scoop pre_install')
+        if 'uninstaller' in entry:
+            uninstaller = entry['uninstaller']
+            if not isinstance(uninstaller, dict) or not uninstaller.get('script'):
+                raise ReleaseError('invalid scoop uninstaller')
+            _require_str_list(uninstaller['script'], 'scoop uninstaller.script')
+    return document

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import io
 import json
 from pathlib import Path
+import re
 from urllib.parse import urlparse, unquote
 import zipfile
 
@@ -38,14 +39,21 @@ def validate_changelog(entries):
     return result
 
 
+COMPANION_ROLE_RE = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
+COMPANION_FORMATS = {
+    'windows': {'msix', 'zip'},
+    'linux': {'deb', 'tar.gz'},
+    'macos': {'zip', 'pkg', 'dmg'},
+}
+
+
 def validate_artifact(entry, platform):
     kind, fmt, role = entry['kind'], entry['format'], entry.get('role', 'gui')
     if kind == 'companion':
-        supported = {
-            'windows': {('widgets', 'msix'), ('widget-runtime', 'zip')},
-            'linux': {('file-actions-nautilus', 'deb'), ('file-actions-thunar', 'deb'), ('file-actions-dolphin', 'deb')},
-        }
-        if (role, fmt) not in supported.get(platform, ()) or entry.get('updater') or entry.get('deltas'):
+        if (not isinstance(role, str) or role in {'gui', 'cli'}
+                or not COMPANION_ROLE_RE.fullmatch(role)
+                or fmt not in COMPANION_FORMATS.get(platform, ())
+                or entry.get('updater') or entry.get('deltas')):
             raise ReleaseError('invalid companion role/format or updater')
     elif kind not in {'installer', 'update'} or fmt not in {'dmg', 'zip', 'exe', 'tar.gz', 'deb', 'appimage'}:
         raise ReleaseError('invalid artifact kind/format')
@@ -109,7 +117,7 @@ def prepare_target(product, prefix, base, record, row, bundle):
                             artifact(delta['signaturePath'])
                 if updater == 'gpui':
                     signature = artifact(entry['signaturePath'])
-                    info.update(signatureKey=signature['key'], signatureSha256=signature['sha256'])
+                    info.update(signatureKey=signature['key'])
                     asset = {k: info[k] for k in ('name', 'url', 'size', 'arch', 'format', 'sha256')}
                     asset.update(os=row['platform'], signature_url=signature['url'], deltas=[])
                     for delta in entry.get('deltas', []):

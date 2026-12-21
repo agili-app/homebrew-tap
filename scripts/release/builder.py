@@ -31,8 +31,6 @@ def build_release(publisher, run, platform, arch):
            if not name.startswith('R2_') and not name.endswith('_TOKEN') and name not in {
                'DEVELOPER_ID_P12_BASE64', 'DEVELOPER_ID_P12_PASSWORD',
                'NOTARY_APPLE_ID', 'NOTARY_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID',
-               'PROVISIONING_PROFILE_APP_BASE64', 'PROVISIONING_PROFILE_PREVIEW_BASE64',
-               'TINYMD_PROVISIONING_PROFILE_APP_BASE64', 'TINYMD_PROVISIONING_PROFILE_PREVIEW_BASE64',
                'RELEASE_BASELINES_JSON', 'RELEASE_BASELINES_FILE',
            }}
     baseline_data = publisher.baseline(run, platform, arch, baselines)

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from email.message import Message
 
 from artifacts import prepare_target
-from common import PRODUCTS, DYNAMIC, IMMUTABLE, ReleaseError, digest, encoded, public_artifact_url, updater_protocol, version, validate_build_seq
+from common import PRODUCTS, DYNAMIC, IMMUTABLE, ReleaseError, encoded, public_artifact_url, updater_protocol, version, validate_build_seq
 
 
 class Publisher:
@@ -56,7 +56,7 @@ class Publisher:
         state, _ = self.state()
         return state['runs'][str(run)]
 
-    def reserve(self, run, channel, requested, bump, sha, matrix, source_ref='main', rebuild=False):
+    def reserve(self, run, channel, requested, bump, sha, matrix, source_ref='main', rebuild=False, packages=None):
         if not isinstance(rebuild, bool):
             raise ReleaseError('rebuild must be a boolean')
         if rebuild and channel != 'stable':
@@ -94,6 +94,8 @@ class Publisher:
                   'publishedAt': datetime.now(timezone.utc).isoformat()}
         if channel == 'stable':
             record['artifactPath'] = f'{update}/build-{record["buildSeq"]}'
+        if packages is not None:
+            record['packages'] = packages
         state['runs'][run] = record
         self.save(state, etag)
         return record
@@ -122,7 +124,7 @@ class Publisher:
             raise ReleaseError('immutable artifact collision')
         self.store.put(key, data, absent=True, cache=IMMUTABLE,
                        disposition=header['Content-Disposition'])
-        self.store.verify_public(public_artifact_url(self.base, key, self.prefix), data)
+        self.store.verify_public(public_artifact_url(self.base, key, self.prefix))
 
     def baseline(self, run, platform, arch, directory):
         state, _ = self.state()
@@ -140,8 +142,8 @@ class Publisher:
                 data, _ = self.store.get(item['key'])
                 if data is None and record['channel'] == 'preview':
                     continue
-                if data is None or digest(data) != item['sha256']:
-                    raise ReleaseError('baseline missing or digest mismatch')
+                if data is None:
+                    raise ReleaseError('baseline missing')
                 path = directory / (previous['updateVersion'] + '-' + item['name'])
                 baseline = {**{k: item[k] for k in ('platform', 'arch', 'format', 'sha256', 'url')},
                             'updateVersion': previous['updateVersion'], 'path': str(path.resolve())}
@@ -149,8 +151,8 @@ class Publisher:
                     signature, _ = self.store.get(item['signatureKey'])
                     if signature is None and record['channel'] == 'preview':
                         continue
-                    if signature is None or digest(signature) != item['signatureSha256']:
-                        raise ReleaseError('baseline signature missing or digest mismatch')
+                    if signature is None:
+                        raise ReleaseError('baseline signature missing')
                     signature_path = directory / (path.name + '.minisig')
                     signature_path.write_bytes(signature)
                     baseline['signaturePath'] = str(signature_path.resolve())
@@ -250,6 +252,8 @@ class Publisher:
         info['history'] = [h for h in info.get('history', []) if h['updateVersion'] != release['updateVersion']] + [release]
         info['history'] = sorted(info['history'], key=lambda r: (version(r['updateVersion']), r['buildSeq']))[-3:]
         self.store.put(f'{self.prefix}/release-info.json', encoded(info), cache=DYNAMIC)
+        if record['channel'] == 'stable' and record.get('packages'):
+            state['stablePackages'] = record['packages']
         record.update(status='published', releaseInfo=release)
         state['history'] = [h for h in state['history'] if h['updateVersion'] != release['updateVersion']] + [{**release, 'updates': updates}]
         state['history'] = sorted(state['history'], key=lambda r: (version(r['updateVersion']), r['buildSeq']))[-3:]

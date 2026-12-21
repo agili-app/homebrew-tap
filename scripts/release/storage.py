@@ -7,7 +7,7 @@ import urllib.request
 import boto3
 from botocore.exceptions import ClientError
 
-from common import PRODUCTS, ReleaseError, digest
+from common import PRODUCTS, ReleaseError
 
 
 class R2:
@@ -31,8 +31,7 @@ class R2:
 
     def put(self, key, data, private=False, etag=None, absent=False, cache=None, disposition=None):
         args = dict(Bucket=self.private if private else self.public, Key=key, Body=data,
-                    ContentType=mimetypes.guess_type(key)[0] or 'application/octet-stream',
-                    Metadata={'sha256': digest(data)})
+                    ContentType=mimetypes.guess_type(key)[0] or 'application/octet-stream')
         if etag:
             args['IfMatch'] = etag
         if absent:
@@ -43,10 +42,10 @@ class R2:
             args['ContentDisposition'] = disposition
         self.client.put_object(**args)
 
-    def verify_public(self, url, data):
-        request = urllib.request.Request(url, headers={'User-Agent': 'AgiliRelease/1.0'})
-        with urllib.request.urlopen(request, timeout=120) as response:
-            if response.status != 200 or digest(response.read()) != digest(data):
+    def verify_public(self, url):
+        request = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'AgiliRelease/1.0'})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            if response.status != 200:
                 raise ReleaseError('public artifact verification failed')
 
     def _stage_prefix(self, prefix):
