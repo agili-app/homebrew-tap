@@ -3,7 +3,7 @@ cask "tinymd-cli" do
 
   name "TinyMD CLI"
   desc "A command-line tool for Markdown documents"
-  homepage "https://tinymd.app"
+  homepage "https://tinymd.agili.app"
 
   on_macos do
     on_arm do

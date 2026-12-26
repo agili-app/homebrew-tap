@@ -1,7 +1,7 @@
 {
     "version": "0.2.0.57",
     "description": "A command-line tool for Markdown documents",
-    "homepage": "https://tinymd.app",
+    "homepage": "https://tinymd.agili.app",
     "license": "Proprietary",
     "architecture": {
         "arm64": {

@@ -1,7 +1,7 @@
 {
     "version": "0.2.0.57",
     "description": "A minimal Markdown editor",
-    "homepage": "https://tinymd.app",
+    "homepage": "https://tinymd.agili.app",
     "license": "Proprietary",
     "architecture": {
         "arm64": {

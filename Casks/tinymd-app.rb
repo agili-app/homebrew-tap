@@ -3,7 +3,7 @@ cask "tinymd-app" do
 
   name "TinyMD"
   desc "A minimal Markdown editor"
-  homepage "https://tinymd.app"
+  homepage "https://tinymd.agili.app"
 
   auto_updates true
   conflicts_with cask: "tinymd"
@@ -24,10 +24,10 @@ cask "tinymd-app" do
     app "TinyMD.app"
 
     zap trash: [
-      "~/Library/Application Support/app.tinymd.TinyMD",
-      "~/Library/Caches/app.tinymd.TinyMD",
-      "~/Library/Preferences/app.tinymd.TinyMD.plist",
-      "~/Library/Saved Application State/app.tinymd.TinyMD.savedState",
+      "~/Library/Application Support/app.agili.tinymd",
+      "~/Library/Caches/app.agili.tinymd",
+      "~/Library/Preferences/app.agili.tinymd.plist",
+      "~/Library/Saved Application State/app.agili.tinymd.savedState",
     ]
   end
 
