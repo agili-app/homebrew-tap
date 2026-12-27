@@ -70,6 +70,14 @@ class ReleaseError(Exception):
     """A diagnostic generated locally and safe to display in CI."""
 
 
+def approved_source(requested_sha, branch):
+    """Bind the administrator's explicit selection to the product's current main commit."""
+    if (not re.fullmatch('[0-9a-f]{40}', requested_sha) or branch.get('name') != 'main'
+            or branch.get('commit', {}).get('sha') != requested_sha):
+        raise ReleaseError('source_ref must be the reviewed full SHA currently at the tip of main')
+    return requested_sha
+
+
 def run_cli(main):
     try:
         main()

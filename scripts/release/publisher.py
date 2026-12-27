@@ -6,11 +6,11 @@ import json
 import os
 import re
 import subprocess
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 import urllib.request
 
 from builder import build_release
-from common import PRODUCTS, ReleaseError, run_cli, targets, validate_packages
+from common import PRODUCTS, ReleaseError, approved_source, run_cli, targets, validate_packages
 from releases import Publisher
 from storage import R2
 
@@ -62,14 +62,12 @@ def main():
         if str(args.run_id) in state['runs']:
             raise ReleaseError('run already reserved; start a new workflow_dispatch release')
         repo = PRODUCTS[args.product]['repo']
-        sha = github(repo + '/commits/' + quote(os.environ.get('SOURCE_REF', 'main'), safe=''))['sha']
-        if not re.fullmatch('[0-9a-f]{40}', sha):
-            raise ReleaseError('source commit must be full SHA')
+        sha = approved_source(os.environ.get('SOURCE_REF', ''), github(repo + '/branches/main'))
         doc = github(repo + '/contents/scripts/release/platforms.json?ref=' + sha)
         matrix = targets(json.loads(base64.b64decode(doc['content'])))
         pkg_doc = github(repo + '/contents/scripts/release/packages.json?ref=' + sha)
         packages = validate_packages(json.loads(base64.b64decode(pkg_doc['content'])), args.product)
-        record = publisher.reserve(args.run_id, os.environ['CHANNEL'], os.environ.get('VERSION', ''), os.environ.get('BUMP', 'patch'), sha, matrix, os.environ.get('SOURCE_REF', 'main'), rebuild, packages=packages)
+        record = publisher.reserve(args.run_id, os.environ['CHANNEL'], os.environ.get('VERSION', ''), os.environ.get('BUMP', 'patch'), sha, matrix, sha, rebuild, packages=packages)
         publisher.prune_stages(args.run_id)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('sha=' + record['sourceSha'] + '\nrepo=' + repo

@@ -1,13 +1,19 @@
 """Prepare isolated Certum tools and sign Windows release files before packaging."""
 import argparse
+from contextlib import contextmanager
 import hashlib
+import json
+from multiprocessing import AuthenticationError
+from multiprocessing.connection import Client, Listener
 import os
 from pathlib import Path
 import random
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
@@ -64,18 +70,29 @@ def signing_root():
     return Path(root)
 
 
-def signing_env(root):
+def take_credentials():
+    return {name: os.environ.pop(name, '') for name in
+            ('CERTUM_EMAIL', 'CERTUM_OTP', 'CERTUM_CARD', 'CERTUM_CERT_SERIAL')}
+
+
+def windows_env():
+    return {k: v for k, v in os.environ.items() if k.upper() in {
+        'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+        'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'COMSPEC', 'PATH', 'PATHEXT',
+    }}
+
+
+def signing_env(root, credentials):
     for name in ('CERTUM_EMAIL', 'CERTUM_OTP'):
-        if not os.environ.get(name, '').strip():
+        if not credentials[name].strip():
             raise RuntimeError(f'Windows release signing requires {name}')
     session = root / 'runtime'
     session.mkdir(exist_ok=True)
     # Both ssign frontends share this private per-job cache; never upload/cache it.
-    return dict(os.environ, XDG_RUNTIME_DIR=str(session))
+    return dict(windows_env(), **credentials, XDG_RUNTIME_DIR=str(session))
 
 
-def otp_period():
-    seed = os.environ.get('CERTUM_OTP', '')
+def otp_period(seed):
     if seed.startswith('otpauth://'):
         return int(parse_qs(urlparse(seed).query).get('period', ['30'])[0])
     return 30
@@ -90,7 +107,7 @@ def cloud_sign(command, env):
         if 'no authorization code after login' not in result.stdout + result.stderr or attempt == 3:
             # Provider output may include account/session data; keep it out of diagnostics.
             raise RuntimeError(f'Certum signing failed (exit {result.returncode})')
-        period = otp_period()
+        period = otp_period(env['CERTUM_OTP'])
         time.sleep(period - time.time() % period + random.uniform(1, 5))
 
 
@@ -109,14 +126,13 @@ def verify(paths):
     tool = signtool()
     for path in paths:
         # /tw makes a missing timestamp return a warning exit status, also rejected here.
-        result = subprocess.run([tool, 'verify', '/pa', '/all', '/tw', str(path)], capture_output=True)
+        result = subprocess.run([tool, 'verify', '/pa', '/all', '/tw', str(path)],
+                                env=windows_env(), capture_output=True)
         if result.returncode:
             raise RuntimeError(f'Windows signature/timestamp verification failed: {path.name}')
 
 
-def sign(paths):
-    root = signing_root()
-    env = signing_env(root)
+def sign(paths, root, env):
     pe, packages = [], []
     for path in paths:
         if not path.is_file():
@@ -140,14 +156,69 @@ def sign(paths):
                         '--alias', 'Certum SimplySign (ssign)', '--alg', 'SHA-256',
                         '--tsaurl', TIMESTAMP_URL, '--tsmode', 'RFC3161', str(path)], env)
     verify(paths)
-    print('Verified Windows signatures: ' + ', '.join(path.name for path in paths))
+
+
+@contextmanager
+def signing_session(env, credentials, source, workspace):
+    """Keep Certum credentials in the tap process. The build can request signatures only."""
+    root = signing_root()
+    signer_env = signing_env(root, credentials)
+    allowed = (source, workspace, Path(tempfile.gettempdir()).resolve(), Path(env['RUNNER_TEMP']).resolve())
+    auth = secrets.token_bytes(32)
+    stop = secrets.token_bytes(32)
+    # Listener uses a local named pipe on Windows. Never unpickle messages from a build.
+    with Listener(authkey=auth) as listener:
+        def serve():
+            while True:
+                try:
+                    with listener.accept() as conn:
+                        if not conn.poll(15):
+                            continue
+                        payload = conn.recv_bytes(65536)
+                        if payload == stop:
+                            return
+                        try:
+                            names = json.loads(payload)
+                            if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+                                raise ValueError('invalid signing request')
+                            paths = [Path(n).resolve(strict=True) for n in names]
+                            for path in paths:
+                                if (path.suffix.lower() not in ('.exe', '.dll', '.tmp', '.msix')
+                                        or path.is_relative_to(root)
+                                        or not any(path.is_relative_to(directory) for directory in allowed)):
+                                    raise ValueError('invalid signing path')
+                            sign(paths, root, signer_env)
+                        except Exception:
+                            conn.send_bytes(b'failed')
+                        else:
+                            conn.send_bytes(b'ok')
+                except (AuthenticationError, EOFError, OSError):
+                    continue
+
+        worker = Thread(target=serve, daemon=True)
+        worker.start()
+        env['RELEASE_WINDOWS_SIGNING_SESSION'] = json.dumps([listener.address, auth.hex()])
+        try:
+            yield
+        finally:
+            with Client(listener.address, authkey=auth) as conn:
+                conn.send_bytes(stop)
+            worker.join()
+
+
+def request_signature(paths):
+    address, key = json.loads(os.environ['RELEASE_WINDOWS_SIGNING_SESSION'])
+    with Client(address, authkey=bytes.fromhex(key)) as conn:
+        conn.send_bytes(json.dumps([str(p.resolve(strict=True)) for p in paths]).encode())
+        if conn.recv_bytes(16) != b'ok':
+            raise RuntimeError('Windows signing or verification failed')
 
 
 def subject(path):
     # Publisher must use the certificate's exact X.500 subject, including attribute order.
     script = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $s = Get-AuthenticodeSignature -LiteralPath $env:RELEASE_SIGNING_REFERENCE; if ($s.Status -ne 'Valid' -or !$s.SignerCertificate) { throw 'Invalid signed publisher reference' }; $s.SignerCertificate.Subject"
     result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
-                            env=dict(os.environ, RELEASE_SIGNING_REFERENCE=str(path)), check=True, capture_output=True)
+                            env=dict(windows_env(), RELEASE_SIGNING_REFERENCE=str(path)), check=True, capture_output=True)
     return result.stdout.decode('utf-8-sig').strip()
 
 
@@ -179,7 +250,7 @@ def main():
     elif args.command == 'subject':
         sys.stdout.buffer.write((subject(args.path) + '\n').encode('utf-8'))
     elif args.command == 'sign':
-        sign(args.paths)
+        request_signature(args.paths)
     else:
         verify(args.paths)
 

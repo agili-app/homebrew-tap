@@ -23,8 +23,9 @@ on:
         type: boolean
         default: false
       source_ref:
+        description: Reviewed full SHA at the tip of the product's main branch
         type: string
-        default: main
+        required: true
 
 # The lock includes plan, every native build, mutable feeds, Homebrew/Scoop, and webhook.
 concurrency:
@@ -38,8 +39,24 @@ env:
   RELEASE_RUN_ID: ${{ github.run_id }}
 
 jobs:
-  plan:
+  authorize:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'agili-app/homebrew-tap'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require an administrator dispatch on main with an explicit source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]] || exit 1
+          [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission)
+          [[ "$role" == admin ]] || exit 1
+
+  plan:
+    needs: authorize
     environment: release
     runs-on: ubuntu-24.04
     outputs:
@@ -96,6 +113,10 @@ jobs:
           token: ${{ secrets.PRIVATE_SOURCE_TOKEN }}
           path: .private-source
           persist-credentials: false
+      - name: Verify the selected commit before running any product code
+        env:
+          APPROVED_SHA: ${{ inputs.source_ref }}
+        run: test "$(git -C .private-source rev-parse HEAD)" = "$APPROVED_SHA"
       - name: Set up pinned source build tools and public caches
         uses: ./.private-source/scripts/release/setup
         with:
