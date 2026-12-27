@@ -70,11 +70,26 @@ class ReleaseError(Exception):
     """A diagnostic generated locally and safe to display in CI."""
 
 
-def approved_source(requested_sha, branch):
-    """Bind the administrator's explicit selection to the product's current main commit."""
-    if (not re.fullmatch('[0-9a-f]{40}', requested_sha) or branch.get('name') != 'main'
+def source_version(channel, branch_name, requested):
+    """Validate the product branch before using its name in the GitHub API path."""
+    if channel not in {'preview', 'stable'}:
+        raise ReleaseError('invalid release channel')
+    if branch_name == 'main':
+        return requested
+    if channel != 'preview' or not branch_name.startswith('v'):
+        raise ReleaseError('only preview may use a vX.Y.Z product branch')
+    base = branch_name[1:]
+    if not base.isascii() or version(base).prerelease is not None:
+        raise ReleaseError('preview branch must be vX.Y.Z')
+    if requested and requested != base:
+        raise ReleaseError('version must match the selected preview branch')
+    return base
+
+
+def approved_source(requested_sha, branch_name, branch):
+    if (not re.fullmatch('[0-9a-f]{40}', requested_sha) or branch.get('name') != branch_name
             or branch.get('commit', {}).get('sha') != requested_sha):
-        raise ReleaseError('source_ref must be the reviewed full SHA currently at the tip of main')
+        raise ReleaseError('source_ref must be the reviewed full SHA at the tip of the selected branch')
     return requested_sha
 
 

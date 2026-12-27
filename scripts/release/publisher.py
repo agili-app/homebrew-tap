@@ -2,15 +2,15 @@
 """Release CLI; native source builders own packaging and signatures."""
 import argparse
 import base64
+from http.client import HTTPSConnection
 import json
 import os
 import re
-import subprocess
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 import urllib.request
 
 from builder import build_release
-from common import PRODUCTS, ReleaseError, approved_source, run_cli, targets, validate_packages
+from common import PRODUCTS, ReleaseError, approved_source, run_cli, source_version, targets, validate_packages
 from releases import Publisher
 from storage import R2
 
@@ -29,10 +29,18 @@ def trigger_deploy_webhook(record, hook):
     if not hook:
         print('Deployment webhook is empty; skipped.')
         return False
-    parsed = urlparse(hook)
-    if parsed.scheme != 'https' or not parsed.hostname or parsed.query or parsed.fragment or parsed.username or any(c.isspace() for c in hook):
-        raise ReleaseError('webhook must be absolute HTTPS without query/fragment')
-    subprocess.run(['curl', '-fsS', '-X', 'POST', hook], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    parsed = urlsplit(hook)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.query or parsed.fragment or parsed.username is not None or any(c.isspace() for c in hook):
+        raise ReleaseError('webhook must be absolute HTTPS without credentials, query or fragment')
+    # The URL path is a credential. Keep it out of child processes and never follow redirects.
+    connection = HTTPSConnection(parsed.hostname, parsed.port, timeout=30)
+    try:
+        connection.request('POST', parsed.path or '/')
+        with connection.getresponse() as response:
+            if not 200 <= response.status < 300:
+                raise ReleaseError(f'deployment webhook returned HTTP {response.status}')
+    finally:
+        connection.close()
     return True
 
 
@@ -62,12 +70,17 @@ def main():
         if str(args.run_id) in state['runs']:
             raise ReleaseError('run already reserved; start a new workflow_dispatch release')
         repo = PRODUCTS[args.product]['repo']
-        sha = approved_source(os.environ.get('SOURCE_REF', ''), github(repo + '/branches/main'))
+        channel = os.environ['CHANNEL']
+        branch_name = os.environ.get('SOURCE_BRANCH') or 'main'
+        requested = source_version(channel, branch_name, os.environ.get('VERSION', ''))
+        branch = github(repo + '/branches/' + branch_name)
+        sha = approved_source(os.environ.get('SOURCE_REF', ''), branch_name, branch)
         doc = github(repo + '/contents/scripts/release/platforms.json?ref=' + sha)
         matrix = targets(json.loads(base64.b64decode(doc['content'])))
         pkg_doc = github(repo + '/contents/scripts/release/packages.json?ref=' + sha)
         packages = validate_packages(json.loads(base64.b64decode(pkg_doc['content'])), args.product)
-        record = publisher.reserve(args.run_id, os.environ['CHANNEL'], os.environ.get('VERSION', ''), os.environ.get('BUMP', 'patch'), sha, matrix, sha, rebuild, packages=packages)
+        record = publisher.reserve(args.run_id, channel, requested, os.environ.get('BUMP', 'patch'),
+                                   sha, matrix, source_ref=branch_name, rebuild=rebuild, packages=packages)
         publisher.prune_stages(args.run_id)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('sha=' + record['sourceSha'] + '\nrepo=' + repo
@@ -84,7 +97,7 @@ def main():
         record = publisher.reservation(args.run_id)
         if record['status'] != 'published':
             raise ReleaseError('webhook requires completed release')
-        trigger_deploy_webhook(record, os.environ.get('DEPLOY_WEBHOOK_URL', ''))
+        trigger_deploy_webhook(record, os.environ.pop('DEPLOY_WEBHOOK_URL', ''))
 
 
 if __name__ == '__main__':

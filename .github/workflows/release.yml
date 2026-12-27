@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       version:
-        description: Optional X.Y.Z; empty uses bump
+        description: Optional X.Y.Z; empty uses the version branch or bumps main
         type: string
       bump:
         type: choice
@@ -22,8 +22,12 @@ on:
         description: Same stable version with a fresh immutable build; stable only
         type: boolean
         default: false
+      source_branch:
+        description: Product branch (main, or vX.Y.Z for preview only)
+        type: string
+        default: main
       source_ref:
-        description: Reviewed full SHA at the tip of the product's main branch
+        description: Reviewed full SHA at the tip of the selected product branch
         type: string
         required: true
 
@@ -80,6 +84,7 @@ jobs:
           R2_PUBLIC_BUCKET: ${{ vars.R2_PUBLIC_BUCKET }}
           R2_PRIVATE_BUCKET: ${{ vars.R2_PRIVATE_BUCKET }}
           SOURCE_TOKEN: ${{ secrets.PRIVATE_SOURCE_TOKEN }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
           SOURCE_REF: ${{ inputs.source_ref }}
           CHANNEL: ${{ inputs.channel }}
           VERSION: ${{ inputs.version }}
@@ -207,7 +212,7 @@ jobs:
           R2_PUBLIC_BUCKET: ${{ vars.R2_PUBLIC_BUCKET }}
           R2_PRIVATE_BUCKET: ${{ vars.R2_PRIVATE_BUCKET }}
           PRODUCT: ${{ inputs.product }}
-          DEPLOY_WEBHOOK_URL: ${{ vars[fromJSON(needs.plan.outputs.credentials).deployWebhookUrl] }}
+          DEPLOY_WEBHOOK_URL: ${{ secrets[fromJSON(needs.plan.outputs.credentials).deployWebhookUrl] }}
         run: uv run --frozen scripts/release/publisher.py webhook --product "$PRODUCT"
 
   cleanup:

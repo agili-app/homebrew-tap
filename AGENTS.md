@@ -16,7 +16,7 @@
 ## 标准源码构建契约
 
 - 产品注册统一在 `scripts/release/common.py` 的 `PRODUCTS`：配置源码 `repo`、存储 `prefix`、`updater`（仅支持 `gpui` / `mygo`）与 GitHub secret/variable 的名称映射 `credentials`。注册信息和 `plan` 的 `credentials` JSON 输出只能含名称，不含凭据值。workflow 的 `product` 为字符串输入，由 CLI 按 registry 校验；不添加产品条件分支，不传入完整 `secrets`。
-- 更新公钥、签名 identity、Apple team 和部署 webhook 取 GitHub variables；更新私钥、P12、P12 密码和 notary 账号/密码取 secrets。Apple 签名与公证凭据默认共享仓库级 `APPLE_TEAM_ID`、`MACOS_SIGNING_IDENTITY`、`DEVELOPER_ID_P12_BASE64`、`DEVELOPER_ID_P12_PASSWORD`、`NOTARY_APPLE_ID`、`NOTARY_APP_SPECIFIC_PASSWORD`（按需可在 `PRODUCTS` 中逐产品覆盖）；TinyMD 与 Metrix.Bar 均使用 `<TEAM_ID>.*` macOS App Group，不配置 profiles。
+- 更新公钥、签名 identity 和 Apple team 取 GitHub Variables。更新私钥、签名与公证凭据、私有源码令牌、R2 凭据及部署 webhook 使用 `release` 环境 Secrets。部署 webhook 只在 stable 同步清单成功后注入，不放入命令行或日志。Apple 签名与公证默认共享 `APPLE_TEAM_ID`、`MACOS_SIGNING_IDENTITY`、`DEVELOPER_ID_P12_BASE64`、`DEVELOPER_ID_P12_PASSWORD`、`NOTARY_APPLE_ID`、`NOTARY_APP_SPECIFIC_PASSWORD`（按需可在 `PRODUCTS` 中逐产品覆盖）；TinyMD 与 Metrix.Bar 均使用 `<TEAM_ID>.*` macOS App Group，不配置 profiles。
 - `plan` 读取完整源码 SHA 对应的 `scripts/release/platforms.json` 与 `scripts/release/packages.json`（均在 `plan` 阶段校验），构建 checkout 固定到该 SHA；`runs-on` 直接采用经过 `RUNNERS` 白名单验证的 `matrix.runner`，包括 `macos-26`，tap 不覆盖产品 runner。`packages.json` 声明产品的 Homebrew Cask 与 Scoop 清单元数据、变体关系和安装/卸载钩子，`stable` 发布后写入私有 `control.json` 的 `stablePackages`，供 `sync_cask.py` / `sync_scoop.py` 通用渲染，tap 不硬编码产品元数据；所有 token 必须在产品命名空间内（等于产品名或以 `<product>-` 开头）。
 - 同一 SHA 下必须提供 `scripts/release/setup/action.yml` composite action，inputs 为 `platform`、`arch`。源码 setup 负责 Go/Rust/Xcode 选择、系统依赖、公共工具安装与公共依赖缓存校验，引用的第三方 Action 必须锁完整 SHA，下载二进制验证版本/可用性。tap 已删除旧 `bootstrap.py` / `cache_guard.py`，对应职责迁入源码；setup/cache 不读取或安装发布凭据，不接收 R2 配置。
 - 源码打包入口保持 `python scripts/release/build.py --platform PLATFORM --arch ARCH --update-version VERSION --display-version VERSION --build-seq SEQ --channel CHANNEL --output-dir ABSOLUTE_PATH`。源码负责原生打包、签名与 `artifacts.json`；tap 负责预留、baseline 下载、验证、stage 和公开索引。
@@ -36,7 +36,7 @@
 ## 发布边界
 
 - 入口是 `.github/workflows/release.yml` 的手动 `workflow_dispatch`；未经明确发版要求，不触发它，也不直接运行 publisher、builder、源码 bootstrap 或 sync_cask 来做验证。
-- 两个通道都只接受 tap 管理员在 `main` 上首次手动调度。先审核产品源码和打包脚本，再将产品 `main` 当前的完整 40 位小写 SHA 填入 `source_ref`。分支移动后须重新核对提交。发布环境只允许 `main`，审批前核对该次调度的提交和目标产品。签名密钥应保存在受审批保护的环境中。
+- 两个通道都只接受 tap 管理员在 `main` 上首次手动调度。产品 `source_branch` 默认 `main`。仅 preview 可指定 `vX.Y.Z`，此时从分支名确定版本，显式版本必须一致。stable 和 rebuild 只允许 `main`。先审核所选产品分支的源码和打包脚本，再将其最新提交的完整 40 位小写 SHA 填入 `source_ref`。分支移动后须重新核对提交。`release` 环境只允许 tap 的 `main` 分支，不放行同名标签。管理员发起前核对目标产品、提交和通道，无需额外人工审批。
 - `publisher.py plan` 会预留版本并写 R2 状态，并非 dry-run；build 上传 stage，publish 推进公开索引，`sync_cask.py` 与部署 webhook 仅在 `stable` 通道执行（`preview` 不同步清单也不触发站点重建）。
 - 保留按 product 串行且 `cancel-in-progress: false` 的锁；源码锁定完整 SHA；禁止 rerun 或复用 reservation，失败后必须新建 `workflow_dispatch` 发布任务。
 - stable 发布也推进 preview feed，直接复用 `stable/` 路径的正式包、签名与 delta；已有更高版本或 buildSeq 的 preview 不回退，也不阻塞 stable 发布。preview 单独发布只推进 preview，可显式使用与 stable 相同的基础版本。失败的 stable 版本可在新任务中同版发布，使用新 buildSeq 与不可变路径；已成功的 stable 同版发布必须显式启用 rebuild。
