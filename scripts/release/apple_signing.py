@@ -46,14 +46,21 @@ def session(credentials):
         raise ReleaseError('missing Developer ID or Apple Notary API credentials')
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        certificate, password, key, config = (root / name for name in ('sign.p12', 'password', 'key.p8', 'api.json'))
-        certificate.write_bytes(base64.b64decode(credentials['DEVELOPER_ID_P12_BASE64'].strip(), validate=True))
-        password.write_bytes(credentials['DEVELOPER_ID_P12_PASSWORD'].encode())
+        pem, key, config = (root / name for name in ('sign.pem', 'key.p8', 'api.json'))
+        # rcodesign 0.29 cannot read modern PBES2 P12 exports. OpenSSL also supports Keychain's older RC2.
+        with pem.open('xb') as stream:
+            pem.chmod(0o600)
+            result = subprocess.run(['openssl', 'pkcs12', '-legacy', '-noenc', '-passin', 'env:P12_PASSWORD'],
+                                    input=base64.b64decode(credentials['DEVELOPER_ID_P12_BASE64'].strip(), validate=True),
+                                    env={'PATH': os.environ['PATH'], 'P12_PASSWORD': credentials['DEVELOPER_ID_P12_PASSWORD']},
+                                    stdout=stream, stderr=subprocess.PIPE)
+        if result.returncode:
+            raise ReleaseError('cannot read the Developer ID certificate')
         key.write_bytes(base64.b64decode(credentials['NOTARY_ASC_PRIVATE_KEY'].strip(), validate=True))
         run('encode-app-store-connect-api-key', '--output-path', config,
             credentials['NOTARY_ASC_ISSUER_ID'], credentials['NOTARY_ASC_KEY_ID'], key)
         key.unlink()
-        yield (['--p12-file', certificate, '--p12-password-file', password, '--for-notarization'],
+        yield (['--pem-file', pem, '--for-notarization'],
                NotaryConfig(api_key_path=str(config), rcodesign_bin=str(TOOL)))
 
 

@@ -71,12 +71,14 @@ def build(command, source, env, info, stream):
     tools = GUEST + '/.release-tools'
     values = {k: env[k] for k in ('RELEASE_UPDATE_PUBLIC_KEY', 'DEVELOPMENT_TEAM')}
     values['RELEASE_WORKSPACE'] = GUEST + '/.release-output'
-    guest_setup = []
     options = dict(env=env, cwd=source, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
     if updater_protocol(info['product']) == 'mygo':
         env['GOMODCACHE'] = str(ROOT / 'gomod')
         subprocess.run(['python3', 'scripts/release/prepare.py'], **options, check=True)
         subprocess.run(['go', 'mod', 'download'], **options, check=True)
+        # MyGO sets per-arch CGO_CFLAGS itself. Pass the guest SDK through CC for both compile and link.
+        guest_setup = ['SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"', 'export SDKROOT',
+                       'export CC="clang -isysroot $SDKROOT" CXX="clang++ -isysroot $SDKROOT"']
         values.update(GOMODCACHE=tools + '/gomod', GOTOOLCHAIN='local', METRIX_RELEASE_PREPARED='1',
                       GOPROXY='https://proxy.golang.org', GOSUMDB='sum.golang.org')
     else:
