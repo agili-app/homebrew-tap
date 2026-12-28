@@ -71,6 +71,7 @@ def build(command, source, env, info, stream):
     tools = GUEST + '/.release-tools'
     values = {k: env[k] for k in ('RELEASE_UPDATE_PUBLIC_KEY', 'DEVELOPMENT_TEAM')}
     values['RELEASE_WORKSPACE'] = GUEST + '/.release-output'
+    guest_setup = []
     options = dict(env=env, cwd=source, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
     if updater_protocol(info['product']) == 'mygo':
         env['GOMODCACHE'] = str(ROOT / 'gomod')
@@ -81,13 +82,19 @@ def build(command, source, env, info, stream):
     else:
         env['CARGO_HOME'] = str(ROOT / 'cargo-home')
         subprocess.run(['cargo', 'fetch', '--locked'], **options, check=True)
+        # Xcode build phases can start with a clean environment and look for $HOME/.cargo/bin.
+        guest_setup = [f'ln -s {tools}/cargo-home "$HOME/.cargo"',
+                       f'ln -s {tools}/rust/bin "$HOME/.cargo/bin"']
         values.update(CARGO_HOME=tools + '/cargo-home', CARGO=tools + '/rust/bin/cargo', RUSTC=tools + '/rust/bin/rustc')
     args = ['python3', 'scripts/release/build.py', *command[2:-1], GUEST + '/.release-output/input']
     script = '\n'.join([
         'set -eu',
+        # Headless launchd sets HOME but XcodeGen also requires USER.
+        'export USER=root LOGNAME=root',
         'cd /work/workspace/.private-source',
         f'export PATH="{tools}/python/bin:{tools}/go/bin:{tools}/rust/bin:{tools}/xcodegen/bin:$PATH"',
         *[f'export {name}={shlex.quote(value)}' for name, value in values.items()],
+        *guest_setup,
         'exec ' + shlex.join(args),
     ])
     return subprocess.run(['bash', env['XCODE_RUNNER'], '--root', env['XCODE_ROOT'], '--ikernel',
