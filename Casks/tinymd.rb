@@ -1,5 +1,5 @@
 cask "tinymd" do
-  version "0.2.1"
+  version "0.2.2"
 
   name "TinyMD"
   desc "A minimal Markdown editor"
@@ -10,12 +10,12 @@ cask "tinymd" do
 
   on_macos do
     on_arm do
-      sha256 "bd6d1d57681c985809655a5a5d6edaa27aa6d6791be4de140d4bce96841d031b"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.1/build-59/macos-arm64/TinyMD-0.2.1-macos-arm64.dmg"
+      sha256 "4a75da773a27712307eb4b8f99a2d135a84470155acf36305a29c60203329f2e"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.2/build-68/macos-arm64/TinyMD-0.2.2-macos-arm64.dmg"
     end
     on_intel do
-      sha256 "977dcb00e9d045df1992027f337782c5a45a85491d5679c7e0e5668d50c77956"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.1/build-59/macos-x86_64/TinyMD-0.2.1-macos-x86_64.dmg"
+      sha256 "0f14da85af749efebf6e557137d6f82b33e3b4102bcf772310934f0a4088df3e"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.2/build-68/macos-x86_64/TinyMD-0.2.2-macos-x86_64.dmg"
     end
 
     # macOS 15.3 required; Homebrew allows 15.0+, but macOS <15.3 is rejected by LSMinimumSystemVersion on launch.
@@ -36,12 +36,12 @@ cask "tinymd" do
 
   on_linux do
     on_arm do
-      sha256 "1ce298fc5254cebd2ab6ab9546c7b1792d6198efeb4fb6ce52f42ba4399d4241"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.1/build-59/linux-arm64/TinyMD-0.2.1-linux-arm64.tar.gz"
+      sha256 "7ab47c7cda8ef78ef804755502dafc69eaebb3dbce010da5847c467692fc5204"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.2/build-68/linux-arm64/TinyMD-0.2.2-linux-arm64.tar.gz"
     end
     on_intel do
-      sha256 "6ef56cbcb10a5469435bd705c0f4cb38d4103cdc8af4b885514ac003ccef703a"
-      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.1/build-59/linux-x86_64/TinyMD-0.2.1-linux-x86_64.tar.gz"
+      sha256 "c453a53ff2ba32f615e6ef797a9b939f3e719dd46bbe4c04bdce5695b644a42d"
+      url "https://downloads.agili.app/stable/tinymd-app/releases/0.2.2/build-68/linux-x86_64/TinyMD-0.2.2-linux-x86_64.tar.gz"
     end
 
     depends_on cask: "agili-app/tap/tinymd-cli"

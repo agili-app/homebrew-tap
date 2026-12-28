@@ -1,16 +1,16 @@
 {
-    "version": "0.2.1.59",
+    "version": "0.2.2.68",
     "description": "A command-line tool for Markdown documents",
     "homepage": "https://tinymd.agili.app",
     "license": "Proprietary",
     "architecture": {
         "arm64": {
-            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.2.1/build-59/windows-arm64/TinyMD-0.2.1-windows-arm64-cli.exe#/tinymd-cli.exe",
-            "hash": "70e77026eb08d44b3982a1ce8aba0822ef4409eaf65c428aea4f7e53dac367ee"
+            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.2.2/build-68/windows-arm64/TinyMD-0.2.2-windows-arm64-cli.exe#/tinymd-cli.exe",
+            "hash": "6249ec205a6b1ca6f220cbb0546ec2188c076f77d30a38e0fcb09690ef98cc79"
         },
         "64bit": {
-            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.2.1/build-59/windows-x86_64/TinyMD-0.2.1-windows-x86_64-cli.exe#/tinymd-cli.exe",
-            "hash": "ac1c01a6dde2bc8e1e2e0c3d4006dcd9ac1e2145107ed6bd1ca2f3a25cf117f8"
+            "url": "https://downloads.agili.app/stable/tinymd-app/releases/0.2.2/build-68/windows-x86_64/TinyMD-0.2.2-windows-x86_64-cli.exe#/tinymd-cli.exe",
+            "hash": "34fa728eb850aac2ddfd326c7a537cf68bcd09305c61d95f2749e11fdfe20359"
         }
     },
     "bin": [
