@@ -12,8 +12,9 @@ import zipfile
 from common import ReleaseError, digest
 
 MINISIGN = {
-    'macos': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/220895743',
-                '89000b19535765f9cffc65a65d64a820f433ef6db8020667f7570e06bf6aac63'),
+    # The 0.12 macOS binary is arm64-only. Use the universal 2.0.1 build with the same key format.
+    'macos': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/852230531',
+                'ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6'),
     'linux': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/220886623',
                 '9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73'),
     'windows': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/220886631',
