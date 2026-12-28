@@ -159,11 +159,11 @@ def sign(paths, root, env):
 
 
 @contextmanager
-def signing_session(env, credentials, source, workspace):
-    """Keep Certum credentials in the tap process. The build can request signatures only."""
+def signing_session(env, credentials, workspace):
+    """Keep Certum credentials in tap. Only the pinned installer tool needs a local signing session."""
     root = signing_root()
     signer_env = signing_env(root, credentials)
-    allowed = (source, workspace, Path(tempfile.gettempdir()).resolve(), Path(env['RUNNER_TEMP']).resolve())
+    allowed = (workspace, Path(tempfile.gettempdir()).resolve(), Path(env['RUNNER_TEMP']).resolve())
     auth = secrets.token_bytes(32)
     stop = secrets.token_bytes(32)
     # Listener uses a local named pipe on Windows. Never unpickle messages from a build.

@@ -19,6 +19,7 @@ PRODUCTS = {
     'tinymd': {
         'repo': 'miantiao-me/TinyMD.app',
         'prefix': 'tinymd-app',
+        'bundle': {'name': 'TinyMD', 'identifier': 'app.agili.tinymd', 'minimum': '15.3'},
         'updater': 'gpui',
         'credentials': {
             **APPLE_CREDENTIALS,
@@ -30,6 +31,7 @@ PRODUCTS = {
     'metrix-bar': {
         'repo': 'miantiao-me/Metrix.Bar',
         'prefix': 'metrix-bar',
+        'bundle': {'name': 'Metrix.Bar', 'identifier': 'bar.metrix', 'minimum': '13.0'},
         'updater': 'mygo',
         'credentials': {
             **APPLE_CREDENTIALS,

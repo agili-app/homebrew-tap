@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release CLI; native source builders own packaging and signatures."""
+"""Release orchestration. Only the signing job produces publishable bundles."""
 import argparse
 import base64
 from http.client import HTTPSConnection
@@ -9,7 +9,7 @@ import re
 from urllib.parse import urlsplit
 import urllib.request
 
-from builder import build_release
+from transfer import grant, receive, stage_signed
 from common import PRODUCTS, ReleaseError, approved_source, run_cli, source_version, targets, validate_packages
 from releases import Publisher
 from storage import R2
@@ -46,7 +46,7 @@ def trigger_deploy_webhook(record, hook):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=['plan', 'build', 'publish', 'webhook', 'cleanup'])
+    parser.add_argument('command', choices=['plan', 'grant', 'receive', 'stage', 'publish', 'webhook', 'cleanup'])
     parser.add_argument('--product', required=True, choices=PRODUCTS)
     parser.add_argument('--run-id', default=os.environ.get('RELEASE_RUN_ID') or os.environ.get('GITHUB_RUN_ID'))
     parser.add_argument('--platform')
@@ -58,8 +58,8 @@ def main():
         parser.error('--run-id must be a positive integer string')
     if args.command != 'cleanup' and os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
         raise ReleaseError('workflow reruns are disabled; start a new workflow_dispatch release')
-    if args.command == 'build' and (not args.platform or not args.arch):
-        parser.error('--platform and --arch are required for build')
+    if args.command in ('grant', 'receive', 'stage') and (not args.platform or not args.arch):
+        parser.error('--platform and --arch are required for target jobs')
     publisher = Publisher(R2(), args.product, os.environ.get('DOWNLOAD_BASE_URL'))
     if args.command == 'plan':
         rebuild_input = os.environ.get('RELEASE_REBUILD', 'false')
@@ -76,7 +76,10 @@ def main():
         branch = github(repo + '/branches/' + branch_name)
         sha = approved_source(os.environ.get('SOURCE_REF', ''), branch_name, branch)
         doc = github(repo + '/contents/scripts/release/platforms.json?ref=' + sha)
-        matrix = targets(json.loads(base64.b64decode(doc['content'])))
+        platforms = json.loads(base64.b64decode(doc['content']))
+        if platforms.get('signing') != 'detached-v1':
+            raise ReleaseError('source must support detached-v1 signing')
+        matrix = targets(platforms)
         pkg_doc = github(repo + '/contents/scripts/release/packages.json?ref=' + sha)
         packages = validate_packages(json.loads(base64.b64decode(pkg_doc['content'])), args.product)
         record = publisher.reserve(args.run_id, channel, requested, os.environ.get('BUMP', 'patch'),
@@ -85,13 +88,18 @@ def main():
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('sha=' + record['sourceSha'] + '\nrepo=' + repo
                          + '\nmatrix=' + json.dumps({'include': record['matrix']})
+                         + '\nupdater=' + PRODUCTS[args.product]['updater']
                          + '\ncredentials=' + json.dumps(PRODUCTS[args.product]['credentials']) + '\n')
     elif args.command == 'cleanup':
         publisher.cleanup_run(args.run_id)
-    elif args.command == 'build':
-        build_release(publisher, args.run_id, args.platform, args.arch)
+    elif args.command == 'grant':
+        grant(publisher, args.run_id, args.platform, args.arch)
+    elif args.command == 'receive':
+        receive(publisher, args.run_id, args.platform, args.arch, os.environ['INPUT_SHA256'])
+    elif args.command == 'stage':
+        stage_signed(publisher, args.run_id, args.platform, args.arch)
     elif args.command == 'publish':
-        publisher.publish(args.run_id)
+        publisher.publish(args.run_id, json.loads(os.environ['SIGNED_DIGESTS']))
         print('Native release metadata completed.')
     else:
         record = publisher.reservation(args.run_id)

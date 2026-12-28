@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from email.message import Message
 
 from artifacts import prepare_target
-from common import PRODUCTS, DYNAMIC, IMMUTABLE, ReleaseError, encoded, public_artifact_url, updater_protocol, version, validate_build_seq
+from common import PRODUCTS, DYNAMIC, IMMUTABLE, ReleaseError, digest, encoded, public_artifact_url, updater_protocol, version, validate_build_seq
 
 
 class Publisher:
@@ -19,6 +19,7 @@ class Publisher:
             raise ReleaseError('public download base must be HTTPS')
         public_artifact_url(self.base, '', self.prefix)
         self.control = f'{self.prefix}/control.json'
+        self.stage_prefix = f'stage/{self.prefix}/'
 
     def state(self):
         data, etag = self.store.get(self.control, True)
@@ -101,13 +102,15 @@ class Publisher:
         return record
 
     def prune_stages(self, run):
+        self.store.prune_stages(self.stage_prefix, str(run))
+        # Older releases staged outside the stage/ lifecycle rule.
         self.store.prune_stages(f'{self.prefix}/runs/', str(run))
 
     def cleanup_run(self, run):
-        self.store.delete_prefix(f'{self.prefix}/runs/{run}/')
+        self.store.delete_prefix(f'{self.stage_prefix}{run}/')
 
     def stage_key(self, run, platform, arch):
-        return f'{self.prefix}/runs/{run}/{platform}-{arch}.zip'
+        return f'{self.stage_prefix}{run}/{platform}-{arch}.zip'
 
     def stage(self, run, platform, arch, data):
         key = self.stage_key(run, platform, arch)
@@ -142,8 +145,8 @@ class Publisher:
                 data, _ = self.store.get(item['key'])
                 if data is None and record['channel'] == 'preview':
                     continue
-                if data is None:
-                    raise ReleaseError('baseline missing')
+                if data is None or digest(data) != item['sha256']:
+                    raise ReleaseError('baseline missing or digest mismatch')
                 path = directory / (previous['updateVersion'] + '-' + item['name'])
                 baseline = {**{k: item[k] for k in ('platform', 'arch', 'format', 'sha256', 'url')},
                             'updateVersion': previous['updateVersion'], 'path': str(path.resolve())}
@@ -179,7 +182,7 @@ class Publisher:
                 and version(current['updateVersion']).prerelease is None
                 and current['updateVersion'] == record['displayVersion'])
 
-    def publish(self, run):
+    def publish(self, run, signed_digests):
         state, etag = self.state()
         record = state['runs'][str(run)]
         if record['status'] != 'reserved':
@@ -207,6 +210,8 @@ class Publisher:
             bundle, _ = self.store.get(self.stage_key(run, row['platform'], row['arch']), True)
             if bundle is None:
                 raise ReleaseError('incomplete platform matrix')
+            if digest(bundle) != signed_digests.get(row['platform'] + '_' + row['arch']):
+                raise ReleaseError('signed bundle does not match the signing job')
             prepared.append((row, self.prepare(record, row, bundle)))
         all_notes = {item.notes for _, item in prepared}
         if len(all_notes) != 1:

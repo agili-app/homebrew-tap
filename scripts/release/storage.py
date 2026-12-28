@@ -42,6 +42,10 @@ class R2:
             args['ContentDisposition'] = disposition
         self.client.put_object(**args)
 
+    def upload_url(self, key):
+        return self.client.generate_presigned_url(
+            'put_object', Params={'Bucket': self.private, 'Key': key, 'IfNoneMatch': '*'}, ExpiresIn=6 * 3600)
+
     def verify_public(self, url):
         request = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'AgiliRelease/1.0'})
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -49,7 +53,7 @@ class R2:
                 raise ReleaseError('public artifact verification failed')
 
     def _stage_prefix(self, prefix):
-        if prefix not in {config['prefix'] + '/runs/' for config in PRODUCTS.values()}:
+        if not any(prefix in (f'stage/{config["prefix"]}/', config['prefix'] + '/runs/') for config in PRODUCTS.values()):
             raise ReleaseError('invalid private stage prefix')
         return prefix
 

@@ -67,6 +67,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       repo: ${{ steps.plan.outputs.repo }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      updater: ${{ steps.plan.outputs.updater }}
       credentials: ${{ steps.plan.outputs.credentials }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +97,16 @@ jobs:
   build:
     needs: plan
     environment: release
+    env:
+      RELEASE_SIGNING: detached-v1
+    outputs:
+      macos_arm64: ${{ steps.result.outputs.macos_arm64 }}
+      macos_x86_64: ${{ steps.result.outputs.macos_x86_64 }}
+      macos_universal: ${{ steps.result.outputs.macos_universal }}
+      windows_arm64: ${{ steps.result.outputs.windows_arm64 }}
+      windows_x86_64: ${{ steps.result.outputs.windows_x86_64 }}
+      linux_arm64: ${{ steps.result.outputs.linux_arm64 }}
+      linux_x86_64: ${{ steps.result.outputs.linux_x86_64 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -111,6 +122,17 @@ jobs:
         with:
           enable-cache: false
       - run: uv sync --frozen --no-build
+      - name: Create short-lived upload URLs before checking out source
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_PUBLIC_BUCKET: ${{ vars.R2_PUBLIC_BUCKET }}
+          R2_PRIVATE_BUCKET: ${{ vars.R2_PRIVATE_BUCKET }}
+          PRODUCT: ${{ inputs.product }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: uv run --frozen scripts/release/publisher.py grant --product "$PRODUCT" --platform "$PLATFORM" --arch "$ARCH"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ needs.plan.outputs.repo }}
@@ -127,6 +149,65 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
           arch: ${{ matrix.arch }}
+      - name: Compile without signing credentials
+        id: result
+        env:
+          RELEASE_UPDATE_PUBLIC_KEY: ${{ vars[fromJSON(needs.plan.outputs.credentials).updatePublicKey] }}
+          DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
+        run: uv run --frozen scripts/release/builder.py
+
+  sign:
+    needs: [plan, build]
+    outputs:
+      macos_arm64: ${{ steps.result.outputs.macos_arm64 }}
+      macos_x86_64: ${{ steps.result.outputs.macos_x86_64 }}
+      macos_universal: ${{ steps.result.outputs.macos_universal }}
+      windows_arm64: ${{ steps.result.outputs.windows_arm64 }}
+      windows_x86_64: ${{ steps.result.outputs.windows_x86_64 }}
+      linux_arm64: ${{ steps.result.outputs.linux_arm64 }}
+      linux_x86_64: ${{ steps.result.outputs.linux_x86_64 }}
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - run: uv sync --frozen --no-build
+      - name: Verify the reserved target and download its input
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_PUBLIC_BUCKET: ${{ vars.R2_PUBLIC_BUCKET }}
+          R2_PRIVATE_BUCKET: ${{ vars.R2_PRIVATE_BUCKET }}
+          PRODUCT: ${{ inputs.product }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          INPUT_SHA256: ${{ needs.build.outputs[format('{0}_{1}', matrix.platform, matrix.arch)] }}
+        run: uv run --frozen scripts/release/publisher.py receive --product "$PRODUCT" --platform "$PLATFORM" --arch "$ARCH"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.plan.outputs.updater == 'mygo'
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        if: matrix.platform == 'macos'
+        with:
+          xcode-version: '26.3'
+      - name: Check payload layout and prepare pinned packaging tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
+        run: uv run --frozen scripts/release/signing.py prepare
       - name: Import ephemeral Apple credentials
         id: apple
         if: matrix.platform == 'macos'
@@ -142,8 +223,19 @@ jobs:
         id: windows
         if: matrix.platform == 'windows'
         run: uv run --frozen scripts/release/windows_signing.py prepare
-      # No public cache or CI artifact contains private source/target/GOCACHE.
-      - name: Build and stage signed packages in private R2
+      - name: Package, sign and verify with tap tools
+        env:
+          RELEASE_UPDATE_PUBLIC_KEY: ${{ vars[fromJSON(needs.plan.outputs.credentials).updatePublicKey] }}
+          RELEASE_UPDATE_PRIVATE_KEY: ${{ secrets[fromJSON(needs.plan.outputs.credentials).updatePrivateKey] }}
+          MACOS_SIGNING_IDENTITY: ${{ vars[fromJSON(needs.plan.outputs.credentials).signingIdentity] }}
+          DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
+          CERTUM_EMAIL: ${{ matrix.platform == 'windows' && secrets.CERTUM_EMAIL || '' }}
+          CERTUM_OTP: ${{ matrix.platform == 'windows' && secrets.CERTUM_OTP || '' }}
+          CERTUM_CARD: ${{ matrix.platform == 'windows' && vars.CERTUM_CARD || '' }}
+          CERTUM_CERT_SERIAL: ${{ matrix.platform == 'windows' && vars.CERTUM_CERT_SERIAL || '' }}
+        run: uv run --frozen scripts/release/signing.py sign
+      - name: Stage verified signed packages
+        id: result
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -153,15 +245,7 @@ jobs:
           PRODUCT: ${{ inputs.product }}
           PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
-          RELEASE_UPDATE_PUBLIC_KEY: ${{ vars[fromJSON(needs.plan.outputs.credentials).updatePublicKey] }}
-          RELEASE_UPDATE_PRIVATE_KEY: ${{ secrets[fromJSON(needs.plan.outputs.credentials).updatePrivateKey] }}
-          MACOS_SIGNING_IDENTITY: ${{ vars[fromJSON(needs.plan.outputs.credentials).signingIdentity] }}
-          DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
-          CERTUM_EMAIL: ${{ matrix.platform == 'windows' && secrets.CERTUM_EMAIL || '' }}
-          CERTUM_OTP: ${{ matrix.platform == 'windows' && secrets.CERTUM_OTP || '' }}
-          CERTUM_CARD: ${{ matrix.platform == 'windows' && vars.CERTUM_CARD || '' }}
-          CERTUM_CERT_SERIAL: ${{ matrix.platform == 'windows' && vars.CERTUM_CERT_SERIAL || '' }}
-        run: uv run --frozen scripts/release/publisher.py build --product "$PRODUCT" --platform "$PLATFORM" --arch "$ARCH"
+        run: uv run --frozen scripts/release/publisher.py stage --product "$PRODUCT" --platform "$PLATFORM" --arch "$ARCH"
       - name: Remove ephemeral Windows signing tools and sessions
         if: always() && steps.windows.outcome != 'skipped' && steps.windows.outcome != ''
         run: uv run --frozen scripts/release/windows_signing.py cleanup
@@ -170,7 +254,7 @@ jobs:
         run: uv run --frozen scripts/release/apple_signing.py cleanup
 
   publish:
-    needs: [plan, build]
+    needs: [plan, sign]
     environment: release
     runs-on: ubuntu-24.04
     permissions:
@@ -183,6 +267,7 @@ jobs:
       - run: uv sync --frozen --no-build
       - name: Verify all packages and advance native feeds
         env:
+          SIGNED_DIGESTS: ${{ toJSON(needs.sign.outputs) }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -216,7 +301,7 @@ jobs:
         run: uv run --frozen scripts/release/publisher.py webhook --product "$PRODUCT"
 
   cleanup:
-    needs: [plan, build, publish]
+    needs: [plan, build, sign, publish]
     if: always() && needs.plan.result == 'success' && github.event_name == 'workflow_dispatch' && github.repository == 'agili-app/homebrew-tap'
     environment: release
     runs-on: ubuntu-24.04
@@ -228,7 +313,7 @@ jobs:
         with:
           enable-cache: false
       - run: uv sync --frozen --no-build
-      - name: Delete temporary private packages and diagnostics
+      - name: Delete temporary private packages for this run
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
