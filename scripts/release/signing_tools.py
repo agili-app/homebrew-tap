@@ -19,11 +19,19 @@ MINISIGN = {
 }
 
 
-# These are the only patched third-party files needed for the installer / updater.
-# They travel as data. Never compile a directory or go.mod from the app.
+# config.go and nsis.go must match each other and the module's language helpers.
+# Keep the two active release lines separate. Never compile a go.mod from the app.
+MYGO_MODULES = {
+    (
+        '0902b2b4f00ebedbe65fd885bd95c9ef125fa29abd01309b4aa2677417b7bfbe',
+        '4bfc25db8a0a9458299a9e8d4a391656f75f6e9384aaf1ef3ec41473137b72ce',
+    ): ('v1.0.0-beta.15', 'h1:td46pVP1Sg49AETthIay9Dy0QLgZqptZaue7WibU0Dc='),
+    (
+        '60fdc750e4774ddf8a0934175839c5ac0d37958a731351888613e8ff09e23aa1',
+        'ac64705be2859dc49247daa6fbad509b7a810975981148c68ce98c415732286c',
+    ): ('v1.0.0-beta.17', 'h1:j5qlbPG6rjBNHrcHi6UmhK7o+hPoP+S8a2549vn6LSw='),
+}
 MYGO_FILES = {
-    'cmd/mygo/config.go': '0902b2b4f00ebedbe65fd885bd95c9ef125fa29abd01309b4aa2677417b7bfbe',
-    'cmd/mygo/nsis.go': '4bfc25db8a0a9458299a9e8d4a391656f75f6e9384aaf1ef3ec41473137b72ce',
     'cmd/mygo/proc.go': '6907614b1d9cde22878c48dbe3285f2e23807c032a4327a1e9ee46a106b76250',
     'cmd/mygo/updates.go': '43f50dc5970e3bd503806564527aecb029ddf91848388adaf6979f100356ea15',
     'internal/update/update.go': '58d68e9f55ab8efc6c46c844d41029b39996b7314c66fd1670d241a98adb71da',
@@ -40,13 +48,21 @@ def checked(path, expected):
 
 def prepare_mygo(work, system):
     src = work / 'input/tools'
+    config = (src / 'config.go').read_bytes()
+    nsis = (src / 'nsis.go').read_bytes()
+    module = MYGO_MODULES.get((digest(config), digest(nsis)))
+    if module is None:
+        raise ReleaseError('unapproved MyGO packaging tools: config.go and nsis.go')
+    version, checksum = module
     patches = {name: checked(src / Path(name).name, expected) for name, expected in MYGO_FILES.items()}
+    patches['cmd/mygo/config.go'] = config
+    patches['cmd/mygo/nsis.go'] = nsis
     if system == 'windows':
         (work / 'installer.nsh').write_bytes(checked(src / 'installer.nsh', INSTALLER))
     env = dict(os.environ, CGO_ENABLED='0', GOWORK='off', GOENV='off', GOTOOLCHAIN='local')
     mod = json.loads(subprocess.check_output(
-        ['go', 'mod', 'download', '-json', 'github.com/egoist/mygo@v1.0.0-beta.15'], cwd=work, env=env))
-    if mod['Sum'] != 'h1:td46pVP1Sg49AETthIay9Dy0QLgZqptZaue7WibU0Dc=':
+        ['go', 'mod', 'download', '-json', f'github.com/egoist/mygo@{version}'], cwd=work, env=env))
+    if mod['Sum'] != checksum:
         raise ReleaseError('unexpected MyGO module')
     root = work / 'mygo-src'
     shutil.copytree(mod['Dir'], root, copy_function=shutil.copyfile)
