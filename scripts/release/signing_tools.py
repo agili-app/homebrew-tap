@@ -12,9 +12,6 @@ import zipfile
 from common import ReleaseError, digest
 
 MINISIGN = {
-    # The 0.12 macOS binary is arm64-only. Use the universal 2.0.1 build with the same key format.
-    'macos': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/852230531',
-                'ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6'),
     'linux': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/220886623',
                 '9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73'),
     'windows': ('https://api.github.com/repos/jedisct1/minisign/releases/assets/220886631',
@@ -95,7 +92,7 @@ def prepare_gpui(work, system, delta):
             exe.write_bytes(archive.extractfile(f'minisign-linux/{arch}/minisign').read())
     else:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            exe.write_bytes(archive.read(f'minisign-win64/{arch}/minisign.exe' if system == 'windows' else 'minisign'))
+            exe.write_bytes(archive.read(f'minisign-win64/{arch}/minisign.exe'))
     exe.chmod(0o700)
     if not delta or system == 'windows':
         return

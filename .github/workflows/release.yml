@@ -149,12 +149,50 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
           arch: ${{ matrix.arch }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.platform == 'macos' && needs.plan.outputs.updater != 'mygo'
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.platform == 'macos'
+        with:
+          repository: tiann/iDroid
+          ref: ea1ddcdbd0a2a992a1b072e4f0a1cac14980c8cb
+          path: .release-tools/iDroid
+          persist-credentials: false
+      - name: Prepare pinned Darwin build tools
+        if: matrix.platform == 'macos'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRODUCT: ${{ inputs.product }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/agili-xcode"
+          mv .release-tools/iDroid "$RUNNER_TEMP/agili-xcode/iDroid"
+          uv run --frozen scripts/release/macos_build.py
+      - name: Prepare Xcode on Linux ARM64
+        id: xcode
+        if: matrix.platform == 'macos'
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          work-dir: ${{ runner.temp }}/agili-xcode
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-sha256: d3fcf4389ee0edd6821f0884a521d584800cf27ec87fbd7c8c39c7f52e9a3576
       - name: Compile without signing credentials
         id: result
         env:
           RELEASE_UPDATE_PUBLIC_KEY: ${{ vars[fromJSON(needs.plan.outputs.credentials).updatePublicKey] }}
           DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
+          XCODE_RUNNER: ${{ steps.xcode.outputs.runner }}
+          XCODE_ROOT: ${{ steps.xcode.outputs.root }}
+          XCODE_KERNEL: ${{ steps.xcode.outputs.ikernel }}
         run: uv run --frozen scripts/release/builder.py
+      - name: Unmount the guest workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
 
   sign:
     needs: [plan, build]
@@ -199,26 +237,24 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.platform == 'macos'
         with:
-          xcode-version: '26.3'
+          repository: owngoal-dev/xcodebuild-linux-action-arm64
+          ref: 06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+          sparse-checkout: cross_macos
+          path: .release-tools/xcode
+          persist-credentials: false
+      - name: Install DMG reader for update deltas
+        if: matrix.platform == 'macos' && needs.plan.outputs.updater == 'gpui'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends 7zip
       - name: Check payload layout and prepare pinned packaging tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
         run: uv run --frozen scripts/release/signing.py prepare
-      - name: Import ephemeral Apple credentials
-        id: apple
-        if: matrix.platform == 'macos'
-        env:
-          DEVELOPER_ID_P12_BASE64: ${{ secrets[fromJSON(needs.plan.outputs.credentials).developerIdP12Base64] }}
-          DEVELOPER_ID_P12_PASSWORD: ${{ secrets[fromJSON(needs.plan.outputs.credentials).developerIdP12Password] }}
-          MACOS_SIGNING_IDENTITY: ${{ vars[fromJSON(needs.plan.outputs.credentials).signingIdentity] }}
-          APPLE_TEAM_ID: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
-          NOTARY_APPLE_ID: ${{ secrets[fromJSON(needs.plan.outputs.credentials).notaryAppleId] }}
-          NOTARY_APP_SPECIFIC_PASSWORD: ${{ secrets[fromJSON(needs.plan.outputs.credentials).notaryPassword] }}
-        run: uv run --frozen scripts/release/apple_signing.py prepare
       - name: Prepare verified Windows signing tools
         id: windows
         if: matrix.platform == 'windows'
@@ -229,6 +265,11 @@ jobs:
           RELEASE_UPDATE_PRIVATE_KEY: ${{ secrets[fromJSON(needs.plan.outputs.credentials).updatePrivateKey] }}
           MACOS_SIGNING_IDENTITY: ${{ vars[fromJSON(needs.plan.outputs.credentials).signingIdentity] }}
           DEVELOPMENT_TEAM: ${{ vars[fromJSON(needs.plan.outputs.credentials).appleTeamId] }}
+          DEVELOPER_ID_P12_BASE64: ${{ matrix.platform == 'macos' && secrets[fromJSON(needs.plan.outputs.credentials).developerIdP12Base64] || '' }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ matrix.platform == 'macos' && secrets[fromJSON(needs.plan.outputs.credentials).developerIdP12Password] || '' }}
+          NOTARY_ASC_KEY_ID: ${{ matrix.platform == 'macos' && secrets[fromJSON(needs.plan.outputs.credentials).notaryKeyId] || '' }}
+          NOTARY_ASC_ISSUER_ID: ${{ matrix.platform == 'macos' && secrets[fromJSON(needs.plan.outputs.credentials).notaryIssuerId] || '' }}
+          NOTARY_ASC_PRIVATE_KEY: ${{ matrix.platform == 'macos' && secrets[fromJSON(needs.plan.outputs.credentials).notaryPrivateKey] || '' }}
           CERTUM_EMAIL: ${{ matrix.platform == 'windows' && secrets.CERTUM_EMAIL || '' }}
           CERTUM_OTP: ${{ matrix.platform == 'windows' && secrets.CERTUM_OTP || '' }}
           CERTUM_CARD: ${{ matrix.platform == 'windows' && vars.CERTUM_CARD || '' }}
@@ -249,9 +290,6 @@ jobs:
       - name: Remove ephemeral Windows signing tools and sessions
         if: always() && steps.windows.outcome != 'skipped' && steps.windows.outcome != ''
         run: uv run --frozen scripts/release/windows_signing.py cleanup
-      - name: Remove ephemeral Apple credentials
-        if: always() && steps.apple.outcome != 'skipped' && steps.apple.outcome != ''
-        run: uv run --frozen scripts/release/apple_signing.py cleanup
 
   publish:
     needs: [plan, sign]

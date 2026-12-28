@@ -1,109 +1,107 @@
-#!/usr/bin/env python3
-"""Ephemeral Apple credentials for native builders; never print key material."""
+"""Developer ID signing and App Store Connect notarization on the isolated Linux runner."""
 import base64
-import json
-import shutil
+from contextlib import contextmanager
+import io
 import os
 from pathlib import Path
-import secrets
+import plistlib
 import subprocess
-import sys
+import tarfile
 import tempfile
 
+from common import ReleaseError
+from signing_tools import download
+from transfer import WORK
 
-_SECRET_VALUES = set()
-
-
-def redact(text):
-    values = _SECRET_VALUES | {
-        value for name, value in os.environ.items()
-        if value and any(marker in name.upper() for marker in
-                         ('PASSWORD', 'SECRET', 'TOKEN', 'BASE64', 'APPLE_ID', 'ACCESS_KEY'))
-    }
-    for value in sorted(values, key=len, reverse=True):
-        text = text.replace(value, '[REDACTED]')
-    return text
-
-
-def quiet(args):
-    result = subprocess.run(args, capture_output=True, text=True, errors='replace')
-    if result.returncode:
-        program = Path(args[0]).name
-        # Only fixed, known subcommands are safe; never render the argv.
-        safe = {'security': {'create-keychain', 'set-keychain-settings', 'unlock-keychain',
-                             'import', 'set-key-partition-list', 'list-keychains', 'delete-keychain'},
-                'xcrun': {'notarytool'}}
-        command = program if program in safe else 'Apple tool'
-        if program in safe and len(args) > 1 and args[1] in safe[program]:
-            command += ' ' + args[1]
-            if args[1] == 'notarytool' and len(args) > 2 and args[2] == 'store-credentials':
-                command += ' store-credentials'
-        print(f'Apple command failed: {command}; exitcode={result.returncode}; stderr={redact(result.stderr).strip()}',
-              file=sys.stderr)
-        raise RuntimeError('Apple command failed')
-    return result.stdout
+TOOL = WORK / 'rcodesign'
 
 
 def prepare():
-    required = ['DEVELOPER_ID_P12_BASE64', 'DEVELOPER_ID_P12_PASSWORD', 'MACOS_SIGNING_IDENTITY',
-                'APPLE_TEAM_ID', 'NOTARY_APPLE_ID', 'NOTARY_APP_SPECIFIC_PASSWORD']
-    if any(not os.environ.get(name) for name in required):
-        raise ValueError('missing Apple signing credentials')
-    root = Path(os.environ['RUNNER_TEMP']) / 'agili-apple-signing'
-    root.mkdir(mode=0o700, exist_ok=True)
-    keychain = root / 'release.keychain-db'
-    profile = 'agili-release-notary'
-    password = secrets.token_urlsafe(32)
-    _SECRET_VALUES.add(password)
-    p12 = root / 'certificate.p12'
-    p12.write_bytes(base64.b64decode(os.environ['DEVELOPER_ID_P12_BASE64'], validate=True))
-    p12.chmod(0o600)
-    search_list = quiet(['security', 'list-keychains', '-d', 'user'])
-    original = [line.strip().strip('"') for line in search_list.splitlines()]
-    (root / 'search-list.json').write_text(json.dumps(original))
-    quiet(['security', 'create-keychain', '-p', password, str(keychain)])
-    quiet(['security', 'set-keychain-settings', '-lut', '21600', str(keychain)])
-    quiet(['security', 'unlock-keychain', '-p', password, str(keychain)])
-    quiet(['security', 'import', str(p12), '-k', str(keychain), '-P', os.environ['DEVELOPER_ID_P12_PASSWORD'],
-           '-T', '/usr/bin/codesign', '-T', '/usr/bin/security'])
-    p12.unlink()
-    quiet(['security', 'set-key-partition-list', '-S', 'apple-tool:,apple:', '-s', '-k', password, str(keychain)])
-    quiet(['security', 'list-keychains', '-d', 'user', '-s', str(keychain), *original])
-    quiet(['xcrun', 'notarytool', 'store-credentials', profile, '--apple-id', os.environ['NOTARY_APPLE_ID'],
-           '--team-id', os.environ['APPLE_TEAM_ID'], '--password', os.environ['NOTARY_APP_SPECIFIC_PASSWORD'],
-           '--keychain', str(keychain)])
-    with open(os.environ['GITHUB_ENV'], 'a') as env:
-        env.write(f'MACOS_NOTARY_KEYCHAIN_PROFILE={profile}\nMACOS_NOTARY_KEYCHAIN={keychain}\nSIGNING_KEYCHAIN_NAME={keychain}\n')
+    data = download('https://api.github.com/repos/indygreg/apple-platform-rs/releases/assets/209933442',
+                    '4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f')
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+        binary, = [entry for entry in archive if entry.isfile() and Path(entry.name).name == 'rcodesign']
+        TOOL.write_bytes(archive.extractfile(binary).read())
+    TOOL.chmod(0o700)
 
 
-def cleanup():
-    root = Path(os.environ['RUNNER_TEMP']) / 'agili-apple-signing'
-    if not root.exists():
-        return
-    errors = []
-    def attempt(label, action):
-        try:
-            action()
-        except Exception as exc:
-            errors.append(label + ':' + type(exc).__name__)
-    if (root / 'search-list.json').exists():
-        attempt('restore-search-list', lambda: quiet(['security', 'list-keychains', '-d', 'user', '-s', *json.loads((root / 'search-list.json').read_text())]))
-    keychain = root / 'release.keychain-db'
-    if keychain.exists():
-        attempt('delete-keychain', lambda: quiet(['security', 'delete-keychain', str(keychain)]))
-    attempt('remove-temp-files', lambda: shutil.rmtree(root))
-    if errors:
-        raise RuntimeError('Apple cleanup failures: ' + ', '.join(errors))
+def run(command, *args):
+    result = subprocess.run([TOOL, command, *args], capture_output=True, stdin=subprocess.DEVNULL)
+    if result.returncode:
+        raise ReleaseError(f'rcodesign {command} failed (exit {result.returncode})')
+    return result.stdout
 
 
-if __name__ == '__main__':
-    try:
-        if sys.argv[1] == 'cleanup':
-            cleanup()
-        elif sys.argv[1] == 'prepare':
-            prepare()
-        else:
-            raise ValueError('expected prepare or cleanup')
-    except Exception as exc:
-        print(str(exc) if sys.argv[1] == 'cleanup' else 'Apple credential step failed (' + type(exc).__name__ + ').', file=sys.stderr)
-        sys.exit(1)
+def take_credentials():
+    return {name: os.environ.pop(name, '') for name in (
+        'DEVELOPER_ID_P12_BASE64', 'DEVELOPER_ID_P12_PASSWORD', 'NOTARY_ASC_KEY_ID',
+        'NOTARY_ASC_ISSUER_ID', 'NOTARY_ASC_PRIVATE_KEY')}
+
+
+@contextmanager
+def session(credentials):
+    from cross_macos.signing import NotaryConfig
+
+    if not all(credentials.values()):
+        raise ReleaseError('missing Developer ID or Apple Notary API credentials')
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        certificate, password, key, config = (root / name for name in ('sign.p12', 'password', 'key.p8', 'api.json'))
+        certificate.write_bytes(base64.b64decode(credentials['DEVELOPER_ID_P12_BASE64'].strip(), validate=True))
+        password.write_bytes(credentials['DEVELOPER_ID_P12_PASSWORD'].encode())
+        key.write_bytes(base64.b64decode(credentials['NOTARY_ASC_PRIVATE_KEY'].strip(), validate=True))
+        run('encode-app-store-connect-api-key', '--output-path', config,
+            credentials['NOTARY_ASC_ISSUER_ID'], credentials['NOTARY_ASC_KEY_ID'], key)
+        key.unlink()
+        yield (['--p12-file', certificate, '--p12-password-file', password, '--for-notarization'],
+               NotaryConfig(api_key_path=str(config), rcodesign_bin=str(TOOL)))
+
+
+def seal(layout, options, workspace):
+    for path, rights in layout:
+        args = list(options)
+        # Keep independently sealed helpers and extensions. A versioned framework needs a recursive seal.
+        if path.suffix == '.app':
+            args.append('--shallow')
+        if rights:
+            entitlements = workspace / 'signing.plist'
+            entitlements.write_bytes(plistlib.dumps(rights))
+            args.extend(['--entitlements-xml-file', entitlements])
+        run('sign', *args, path)
+
+
+def executable(path):
+    if path.suffix == '.framework':
+        return path / 'Versions/A' / path.stem
+    if path.is_dir():
+        return path / 'Contents/MacOS' / path.stem
+    return path
+
+
+def check_signature(signature, rights):
+    team = os.environ['DEVELOPMENT_TEAM']
+    identity = os.environ['MACOS_SIGNING_IDENTITY']
+    directory, cms = signature['code_directory'], signature['cms']
+    signer, = cms['signers']
+    if (directory.get('team_name') != team or 'RUNTIME' not in directory['flags']
+            or not signer.get('signature_verifies') or not signer.get('time_stamp_token')
+            or not identity.startswith('Developer ID Application: ')
+            or not any(cert['subject'].startswith(f'CN={identity},') and cert.get('apple_team_id') == team
+                       and cert.get('chains_to_apple_root_ca') for cert in cms['certificates'])):
+        raise ReleaseError('unexpected Developer ID signature, runtime or timestamp')
+    xml = '\n'.join(signature.get('entitlements_plist', []))
+    if (plistlib.loads(xml.encode()) if xml else {}) != rights:
+        raise ReleaseError('incorrect code entitlements')
+
+
+def verify(layout):
+    import yaml
+    from cross_macos.verify import verify_bundle
+
+    verify_bundle(layout[-1][0], require_signed=True, rcodesign_bin=str(TOOL))
+    for path, rights in layout:
+        entries = yaml.safe_load(run('print-signature-info', executable(path)))
+        if not entries:
+            raise ReleaseError('missing Mach-O signature')
+        for entry in entries:
+            check_signature(entry['entity']['mach_o']['signature'], rights)

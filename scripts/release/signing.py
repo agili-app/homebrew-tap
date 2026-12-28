@@ -13,6 +13,7 @@ import tempfile
 from urllib.parse import urlparse
 
 from common import PRODUCTS, ReleaseError, encoded, run_cli, updater_protocol
+import apple_signing
 import macos_package
 import signing_tools
 from transfer import WORK, unpack
@@ -84,11 +85,7 @@ def layout(info, protocol):
 @contextmanager
 def unpacked(path, system, temporary):
     if system == 'macos':
-        with macos_package.mounted(path, temporary) as mount:
-            app = mount / 'TinyMD.app'
-            if not app.is_dir() or app.is_symlink():
-                raise ReleaseError('missing app in signed DMG')
-            yield app
+        yield macos_package.extract_app(path, temporary)
     else:
         temporary.mkdir()
         with tarfile.open(path, 'r:gz') as archive:
@@ -106,7 +103,7 @@ def gpui(context, catalog, code, private, public, credentials):
     fmt = {'macos': 'dmg', 'windows': 'exe', 'linux': 'tar.gz'}[system]
     payload = OUT / f'{base}.{fmt}'
     if code:
-        macos_package.package(code, SRC / 'background.tiff', payload)
+        macos_package.package(code, SRC / 'background.tiff', payload, credentials)
         minimum = PRODUCTS[info['product']]['bundle']['minimum']
     else:
         cli = OUT / f'{base}-cli.{fmt}'
@@ -186,7 +183,7 @@ def mygo(context, catalog, stage, code, private, public, credentials):
         artifacts.append(dict(path=installer.name, kind='installer', format='exe', minimumSystemVersion='10'))
     elif code:
         dmg = OUT / (f'metrix-bar-{version}' + ('' if cpu == 'universal' else '-' + cpu) + '.dmg')
-        macos_package.package(code, SRC / 'background.tiff', dmg)
+        macos_package.package(code, SRC / 'background.tiff', dmg, credentials)
         artifacts.append(dict(path=dmg.name, kind='installer', format='dmg', minimumSystemVersion=bundle['minimum']))
     else:
         linux_installers(info, artifacts)
@@ -225,8 +222,12 @@ def main():
     info = context['info']
     protocol = updater_protocol(info['product'])
     system = info['platform']
-    if platform.system().lower().replace('darwin', 'macos') != system:
-        raise ReleaseError('signing requires the reserved native platform')
+    native = 'linux' if system == 'macos' else system
+    if platform.system().lower() != native:
+        raise ReleaseError('unexpected signing host')
+    if system == 'macos':
+        credentials = apple_signing.take_credentials()
+        sys.path.insert(0, str(Path('.release-tools/xcode').resolve()))
     if sys.argv[1:] == ['prepare']:
         archive = WORK / 'unsigned.tar'
         unpack(archive.read_bytes(), SRC, system)
@@ -238,10 +239,12 @@ def main():
     if not isinstance(metadata.get('notes'), str) or not metadata['notes'].strip():
         raise ReleaseError('missing release notes')
     if sys.argv[1:] == ['prepare']:
+        if system == 'macos':
+            apple_signing.prepare()
         if protocol == 'gpui':
-            signing_tools.prepare_gpui(WORK, system, bool(context['baselines']))
+            signing_tools.prepare_gpui(WORK, native, bool(context['baselines']))
         else:
-            signing_tools.prepare_mygo(WORK, system)
+            signing_tools.prepare_mygo(WORK, native)
         return
     public = os.environ.get('RELEASE_UPDATE_PUBLIC_KEY', '').strip()
     if sys.argv[1:] != ['sign'] or not public or not private:

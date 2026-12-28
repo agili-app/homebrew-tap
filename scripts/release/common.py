@@ -9,8 +9,9 @@ from semver import Version
 
 APPLE_CREDENTIALS = {
     'appleTeamId': 'APPLE_TEAM_ID',
-    'notaryAppleId': 'NOTARY_APPLE_ID',
-    'notaryPassword': 'NOTARY_APP_SPECIFIC_PASSWORD',
+    'notaryKeyId': 'NOTARY_ASC_KEY_ID',
+    'notaryIssuerId': 'NOTARY_ASC_ISSUER_ID',
+    'notaryPrivateKey': 'NOTARY_ASC_PRIVATE_KEY',
     'developerIdP12Base64': 'DEVELOPER_ID_P12_BASE64',
     'developerIdP12Password': 'DEVELOPER_ID_P12_PASSWORD',
     'signingIdentity': 'MACOS_SIGNING_IDENTITY',
@@ -43,7 +44,7 @@ PRODUCTS = {
 }
 DYNAMIC = 'public, max-age=300, s-maxage=300, must-revalidate'
 IMMUTABLE = 'public, max-age=31536000, immutable'
-RUNNERS = {'macos': {'macos-latest', 'macos-26', 'macos-15', 'macos-15-intel', 'macos-14'},
+RUNNERS = {'macos': {'ubuntu-24.04-arm'},
            'windows': {'windows-latest', 'windows-2025', 'windows-11-arm'},
            'linux': {'ubuntu-latest', 'ubuntu-24.04', 'ubuntu-24.04-arm'}}
 

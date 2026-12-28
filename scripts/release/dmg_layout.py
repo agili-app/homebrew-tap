@@ -10,7 +10,25 @@ def parse_pair(text):
     return int(first), int(second)
 
 
-def layout(mount, app, background, *, window=(660, 400), icon_size=128,
+def background_alias(mount, target, volume):
+    from datetime import datetime, timezone
+    from cross_macos.dmg import _scan_staging_tree
+    from mac_alias import Alias, TargetInfo, VolumeInfo
+
+    # Finder aliases reference HFS+ catalog IDs. Linux inodes do not survive image creation.
+    (mount / '.DS_Store').touch()
+    _, files, _ = _scan_staging_tree(mount, volume)
+    node, = [f for f in files if f.name == target.name]
+    created = datetime.fromtimestamp(int(target.stat().st_mtime), timezone.utc)
+    disk = VolumeInfo(volume, datetime.now(timezone.utc), b'H+', 0, 0, b'\0\0', posix_path='/Volumes/' + volume)
+    file = TargetInfo(0, target.name, node.parent_cnid, node.cnid, created, bytes(4), bytes(4),
+                      folder_name='.background', cnid_path=[node.parent_cnid],
+                      carbon_path=volume.encode() + b':.background:\0background.tiff',
+                      posix_path='/.background/background.tiff')
+    return Alias(volume=disk, target=file)
+
+
+def layout(mount, app, background, *, volume=None, window=(660, 400), icon_size=128,
            app_pos=(180, 170), applications_pos=(480, 170)):
     from ds_store import DSStore
     from mac_alias import Alias
@@ -20,6 +38,7 @@ def layout(mount, app, background, *, window=(660, 400), icon_size=128,
     target = mount / '.background/background.tiff'
     target.parent.mkdir(exist_ok=True)
     shutil.copyfile(background, target)
+    alias = background_alias(mount, target, volume) if volume else Alias.for_file(str(target))
     width, height = window
     with DSStore.open(str(mount / '.DS_Store'), 'w+') as store:
         store['.']['bwsp'] = {
@@ -31,7 +50,7 @@ def layout(mount, app, background, *, window=(660, 400), icon_size=128,
         store['.']['icvp'] = {
             'viewOptionsVersion': 1,
             'backgroundType': 2,
-            'backgroundImageAlias': Alias.for_file(str(target)).to_bytes(),
+            'backgroundImageAlias': alias.to_bytes(),
             'backgroundColorRed': 1.0, 'backgroundColorGreen': 1.0, 'backgroundColorBlue': 1.0,
             'iconSize': float(icon_size), 'textSize': 13.0, 'labelOnBottom': True,
             'arrangeBy': 'none', 'gridSpacing': 100.0, 'gridOffsetX': 0.0, 'gridOffsetY': 0.0,

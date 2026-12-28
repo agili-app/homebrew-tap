@@ -1,13 +1,14 @@
 """Seal only the expected nested code, using entitlements owned by tap."""
-from contextlib import contextmanager
 import os
 from pathlib import Path
 import plistlib
 import re
 import subprocess
-import sys
+import shutil
 import tempfile
-import time
+
+import apple_signing
+import dmg_layout
 
 from common import ReleaseError, updater_protocol
 
@@ -17,13 +18,10 @@ HOST_RIGHTS = ('cs.allow-unsigned-executable-memory', 'device.audio-input', 'per
                'personal-information.addressbook', 'automation.apple-events', 'personal-information.location')
 
 
-def run(*args):
-    completed = subprocess.run(args, capture_output=True)
-    if completed.returncode:
-        raise ReleaseError(f'macOS packaging failed: {Path(args[0]).name} {args[1]} (exit {completed.returncode})')
-
-
 def layout(app, info, identifier, minimum):
+    from cross_macos.macho import inspect_macho, is_macho_file
+    from cross_macos.signing import fix_bundle_permissions
+
     team = os.environ['DEVELOPMENT_TEAM']
     if not re.fullmatch(r'[A-Z0-9]{10}', team):
         raise ReleaseError('invalid team')
@@ -65,10 +63,13 @@ def layout(app, info, identifier, minimum):
         code.append((ext, rights))
     check_bundle(app, expected)
     cpus = {'arm64', 'x86_64'} if info['arch'] == 'universal' else {info['arch']}
-    for name in binaries:
-        path = contents / name
-        if (not path.is_file() or not os.access(path, os.X_OK) or
-                set(subprocess.check_output(['lipo', '-archs', path], text=True).split()) != cpus):
+    fix_bundle_permissions(app)
+    expected_files = {(contents / name).resolve(strict=True) for name in binaries}
+    actual = {p for p in contents.rglob('*') if p.is_file() and not p.is_symlink() and is_macho_file(p)}
+    if actual != expected_files:
+        raise ReleaseError('unexpected nested macOS code')
+    for path in actual:
+        if not os.access(path, os.X_OK) or set(inspect_macho(path).arches) != cpus:
             raise ReleaseError('invalid Mach-O architecture or permissions')
     return [*code, (app, host)]
 
@@ -79,78 +80,41 @@ def check_bundle(bundle, expected):
         raise ReleaseError('unexpected macOS bundle identity or version: ' + bundle.name)
 
 
-def seal(path, rights, identity, workspace):
-    args = ['codesign', '--force', '--sign', identity, '--options', 'runtime', '--timestamp']
-    if rights:
-        entitlements = workspace / 'signing.plist'
-        entitlements.write_bytes(plistlib.dumps(rights))
-        args.extend(['--entitlements', entitlements])
-    run(*args, path)
-    run('codesign', '--verify', '--strict', path)
-    details = subprocess.check_output(['codesign', '-dvvvv', path], stderr=subprocess.STDOUT, text=True)
-    for tag in ('Authority=Developer ID Application', 'TeamIdentifier=' + os.environ['DEVELOPMENT_TEAM'],
-                'Timestamp=', 'runtime'):
-        if tag not in details:
-            raise ReleaseError('missing Developer ID signature attributes')
-    ent = subprocess.check_output(['codesign', '-d', '--xml', '--entitlements', '-', path], stderr=subprocess.PIPE)
-    if (plistlib.loads(ent) if ent.strip() else {}) != rights:
-        raise ReleaseError('incorrect code entitlements')
+def extract_app(image, directory):
+    # Both images have already passed Minisign verification. Ignore the absolute Applications link.
+    reader = shutil.which('7zz') or shutil.which('7z')
+    if not reader:
+        raise ReleaseError('missing DMG reader')
+    result = subprocess.run([reader, 'x', '-y', f'-o{directory}', str(image),
+                             '*/TinyMD.app/*', 'TinyMD.app/*'], capture_output=True)
+    matches = list(directory.rglob('TinyMD.app'))
+    if result.returncode or len(matches) != 1 or not matches[0].is_dir() or matches[0].is_symlink():
+        raise ReleaseError('cannot read TinyMD.app from signed DMG')
+    return matches[0]
 
 
-def staple(action, path):
-    for attempt in range(5):
-        proc = subprocess.run(['xcrun', 'stapler', action, path], capture_output=True)
-        if proc.returncode == 0:
-            return
-        if attempt == 4 or not re.search(rb'NSURLErrorDomain\s+Code=-1005(?!\d)', proc.stdout + proc.stderr):
-            raise ReleaseError('notarization ticket ' + action + ' failed')
-        time.sleep(2 ** (attempt + 1))
+def image(app, background, dmg, work):
+    from cross_macos.dmg import create_udzo_dmg
+    from cross_macos.verify import verify_dmg
+
+    contents = work / 'contents'
+    shutil.copytree(app, contents / app.name, symlinks=True)
+    dmg_layout.layout(contents, app.name, background, volume=app.stem)
+    create_udzo_dmg(contents, dmg, volume_name=app.stem)
+    verify_dmg(dmg)
 
 
-def notarize(submit, path):
-    run('xcrun', 'notarytool', 'submit', submit, '--keychain-profile', os.environ['MACOS_NOTARY_KEYCHAIN_PROFILE'],
-        '--keychain', os.environ['MACOS_NOTARY_KEYCHAIN'], '--wait')
-    staple('staple', path)
-    staple('validate', path)
+def package(layout, background, dmg, credentials):
+    from cross_macos.signing import notarize_and_staple
+    from cross_macos.verify import verify_dmg
 
-
-@contextmanager
-def mounted(image, directory, writable=False):
-    directory.mkdir()
-    run('hdiutil', 'attach', '-readwrite' if writable else '-readonly', '-noautoopen', '-nobrowse',
-        '-mountpoint', directory, image)
-    try:
-        yield directory
-    finally:
-        run('hdiutil', 'detach', directory)
-
-
-def package(layout, background, dmg):
     app = layout[-1][0]
-    identity = os.environ['MACOS_SIGNING_IDENTITY']
-    with tempfile.TemporaryDirectory() as temp:
-        work = Path(temp).resolve()
-        for path, rights in layout:
-            seal(path, rights, identity, work)
-        run('codesign', '--verify', '--deep', '--strict', app)
-        archive = work / 'app.zip'
-        run('ditto', '-c', '-k', '--keepParent', app, archive)
-        notarize(archive, app)
-        run('spctl', '--assess', '--type', 'execute', app)
-        contents = work / 'contents'
-        contents.mkdir()
-        run('ditto', app, contents / app.name)
-        (contents / 'Applications').symlink_to('/Applications', target_is_directory=True)
-        size = sum(p.stat().st_size for p in app.rglob('*') if not p.is_symlink() and p.is_file())
-        rw = work / 'staging.dmg'
-        run('hdiutil', 'create', '-volname', app.stem, '-srcfolder', contents, '-format', 'UDRW',
-            '-size', f'{size * 6 // 5 // (1 << 20) + 257}m', rw)
-        with mounted(rw, work / 'rw', True) as mount:
-            run(sys.executable, Path(__file__).with_name('dmg_layout.py'), '--background', background, mount, app.name)
-        run('hdiutil', 'convert', rw, '-format', 'UDZO', '-o', dmg)
-        run('codesign', '--force', '--timestamp', '--sign', identity, dmg)
-        notarize(dmg, dmg)
-        run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', dmg)
-        with mounted(dmg, work / 'check') as mount:
-            staple('validate', mount / app.name)
-            run('spctl', '--assess', '--type', 'execute', mount / app.name)
+    with apple_signing.session(credentials) as (options, notary), tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        apple_signing.seal(layout, options, work)
+        apple_signing.verify(layout)
+        notarize_and_staple(app, notary)
+        image(app, background, dmg, work)
+        apple_signing.run('sign', *options, dmg)
+        notarize_and_staple(dmg, notary)
+        verify_dmg(dmg)

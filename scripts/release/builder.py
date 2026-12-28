@@ -47,8 +47,15 @@ def main():
                '--channel', info['channel'], '--output-dir', str(out)]
     log = WORK / 'private-build.log'
     with log.open('wb') as stream:
-        result = subprocess.run(command, cwd=source, env=env, stdin=subprocess.DEVNULL,
-                                stdout=stream, stderr=subprocess.STDOUT)
+        if info['platform'] == 'macos':
+            import macos_build
+            try:
+                result = macos_build.build(command, source, env, info, stream)
+            except subprocess.CalledProcessError as exc:
+                result = exc
+        else:
+            result = subprocess.run(command, cwd=source, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode:
         diagnostic = log.read_bytes()
         for url in grant['urls'].values():
